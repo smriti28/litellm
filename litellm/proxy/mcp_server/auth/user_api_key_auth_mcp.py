@@ -2321,7 +2321,10 @@ class MCPRequestHandler:
             # matters: the no_mcp_servers opt-out below reads the caller's own object_permission, so above
             # this branch a user's own opt-out would wrongly zero their TEAMS' grants too (each source is
             # independent; an opt-out silences only its own source, inside the recursive call).
-            multi_source_access: Final = await MCPRequestHandler._multi_source_server_access(user_api_key_auth)
+            multi_source_access: Final = await MCPRequestHandler._multi_source_server_access(
+                user_api_key_auth,
+                require_readable_ceilings=require_readable_ceilings,
+            )
             if multi_source_access is not None:
                 return await MCPRequestHandler._apply_agent_caller_ceiling_to_multi_source_server_access(
                     multi_source_access,
@@ -2329,8 +2332,18 @@ class MCPRequestHandler:
                 )
 
             # Get allowed servers from key and team
-            allowed_mcp_servers_for_key: Final = await MCPRequestHandler._get_allowed_mcp_servers_for_key(
+            key_access_group_grants: Final = await MCPRequestHandler._get_key_access_group_mcp_server_extras(
                 user_api_key_auth, require_readable=require_readable_ceilings
+            )
+            allowed_mcp_servers_for_key: Final = await MCPRequestHandler._get_allowed_mcp_servers_for_key(
+                user_api_key_auth,
+                require_readable=require_readable_ceilings,
+            )
+            await MCPRequestHandler._validate_key_toolset_grants(
+                user_api_key_auth,
+                allowed_mcp_servers_for_key,
+                key_access_group_grants,
+                require_readable=require_readable_ceilings,
             )
 
             # Only an explicit opt-out overrides additive grants. An empty group
@@ -2346,10 +2359,6 @@ class MCPRequestHandler:
                 user_api_key_auth,
                 require_readable_policy=require_readable_team_policy,
                 blocked_team_applies_ceiling=require_readable_ceilings,
-            )
-
-            key_access_group_grants: Final = await MCPRequestHandler._get_key_access_group_mcp_server_extras(
-                user_api_key_auth, require_readable=require_readable_ceilings
             )
 
             #########################################################
@@ -2939,7 +2948,9 @@ class MCPRequestHandler:
         return await MCPRequestHandler._narrow_tools_to_toolset(sorted(allowed), server_id, auth)
 
     @staticmethod
-    async def _multi_source_server_access(user_api_key_auth: UserAPIKeyAuth | None) -> MCPServerAccess | None:
+    async def _multi_source_server_access(
+        user_api_key_auth: UserAPIKeyAuth | None, *, require_readable_ceilings: bool = False
+    ) -> MCPServerAccess | None:
         """Server access for the two caller shapes pinned to no single team, each resolved per grant
         source: a keyless admitted subject (its own grants plus its teams') and, under
         ``personal_key_model_access_from_teams``, a personal key (its owner's teams). None for every
@@ -2953,7 +2964,10 @@ class MCPRequestHandler:
                 server_ids=tuple(await MCPRequestHandler.resolve_admitted_subject_servers(user_api_key_auth)),
             )
         if personal_key_inherits_team_grants(user_api_key_auth):
-            return await MCPRequestHandler.resolve_personal_key_team_servers(user_api_key_auth)
+            return await MCPRequestHandler.resolve_personal_key_team_servers(
+                user_api_key_auth,
+                require_readable_ceilings=require_readable_ceilings,
+            )
         return None
 
     @staticmethod
@@ -3013,6 +3027,8 @@ class MCPRequestHandler:
     @staticmethod
     async def personal_key_team_server_grants(
         auth: UserAPIKeyAuth,
+        *,
+        require_readable_ceilings: bool = False,
     ) -> tuple[tuple[UserAPIKeyAuth, MCPServerAccess], ...]:
         sources: Final = await MCPRequestHandler.personal_key_team_sources(auth)
 
@@ -3021,6 +3037,7 @@ class MCPRequestHandler:
                 return source, await MCPRequestHandler.get_mcp_server_access(
                     source,
                     require_readable_team_policy=True,
+                    require_readable_ceilings=require_readable_ceilings,
                 )
             except Exception as e:  # noqa: BLE001  # an unreadable team grant must not widen inherited access
                 verbose_logger.warning("MCP access lookup failed for owner team %r: %s", source.team_id, e)
@@ -3095,10 +3112,17 @@ class MCPRequestHandler:
             return {source.team_id: applicable} if applicable else None
 
     @staticmethod
-    async def resolve_personal_key_team_servers(auth: UserAPIKeyAuth) -> MCPServerAccess:
+    async def resolve_personal_key_team_servers(
+        auth: UserAPIKeyAuth,
+        *,
+        require_readable_ceilings: bool = False,
+    ) -> MCPServerAccess:
         """Union of what the owner's teams grant the personal key, each answered by the canonical
         resolver. Unscoped only when some team leaves the key unscoped, as a team key of it would be."""
-        grants: Final = await MCPRequestHandler.personal_key_team_server_grants(auth)
+        grants: Final = await MCPRequestHandler.personal_key_team_server_grants(
+            auth,
+            require_readable_ceilings=require_readable_ceilings,
+        )
         server_ids: Final = tuple(dict.fromkeys(chain.from_iterable(access.server_ids for _source, access in grants)))
         unscoped: Final = any(access.scope == "unscoped" for _source, access in grants)
         return MCPServerAccess(server_ids=server_ids, scope="unscoped" if unscoped else "scoped")
@@ -3826,6 +3850,22 @@ class MCPRequestHandler:
         return {SpecialMCPServerNames.no_mcp_servers.value}
 
     @staticmethod
+    async def _validate_key_toolset_grants(
+        auth: UserAPIKeyAuth | None,
+        key_grants: Sequence[str],
+        additive_grants: Sequence[str],
+        *,
+        require_readable: bool,
+    ) -> None:
+        if not require_readable:
+            return
+        if auth is None or key_grants or additive_grants:
+            return
+        permission: Final = await MCPRequestHandler._key_object_permission_hydrated(auth)
+        if permission is not None and permission.mcp_toolsets:
+            raise UnloadableEntitlementError("Empty key toolsets cannot inherit team servers")
+
+    @staticmethod
     async def _get_allowed_mcp_servers_for_key(
         user_api_key_auth: UserAPIKeyAuth | None = None,
         *,
@@ -3904,8 +3944,6 @@ class MCPRequestHandler:
                 else {}
             )
             all_servers: Final = direct_mcp_servers + access_group_servers + tool_perm_servers + list(toolset_grants)
-            if require_readable and toolset_ids and not all_servers:
-                raise UnloadableEntitlementError("Empty key toolsets cannot inherit team servers")
             return list(MCPRequestHandler._server_grants_with_group_scope(set(all_servers), key_object_permission))
         except Exception as e:
             if require_readable:
