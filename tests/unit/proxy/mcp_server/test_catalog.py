@@ -1780,3 +1780,36 @@ async def test_aggregate_continuation_isolates_failure_when_peers_share_prefix(
     items2, _ = _listing_items_and_outcome_status(kind, page2, "shared")
     assert items2 == [f"b2{suffix}"]
     assert page2.next_cursor is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit_metadata", [True, False])
+async def test_scheduled_reload_retries_only_background_oauth_discovery(
+    monkeypatch: pytest.MonkeyPatch, explicit_metadata: bool
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.mcp_server import db
+
+    monkeypatch.setattr(proxy_server, "prisma_client", object())
+    reads: Final = AsyncMock(return_value=())
+    monkeypatch.setattr(db, "get_runtime_mcp_server_rows", reads)
+    monkeypatch.setattr(db, "get_mcp_server_oauth_client_credentials_by_id", AsyncMock(return_value={}))
+    monkeypatch.setattr(db, "get_mcp_catalog_revision", AsyncMock(side_effect=[1, 1, 2]))
+    manager: Final = MCPServerManager()
+    manager.config_mcp_servers["docs"] = MCPServer(
+        server_id="docs",
+        name="docs",
+        url="https://docs.example.com/mcp",
+        transport=MCPTransport.http,
+        auth_type=MCPAuth.oauth_delegate,
+        upstream_resource_metadata_url="https://docs.example.com/metadata" if explicit_metadata else None,
+    )
+
+    await manager.catalog.reload()
+    reads.reset_mock()
+    await manager.catalog.reload(skip_unchanged=True)
+    assert reads.await_count == (0 if explicit_metadata else 1)
+
+    reads.reset_mock()
+    await manager.catalog.reload(skip_unchanged=True)
+    reads.assert_awaited_once()

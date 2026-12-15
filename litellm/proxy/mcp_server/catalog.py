@@ -320,7 +320,10 @@ class CatalogSnapshots:
         return (
             snapshot.servers == self.manager.live_registry()
             and not any(server.spec_path for server in self.manager.registry.values())
-            and not any(oauth_endpoints_unresolved(server) for server in snapshot.servers.values())
+            and not any(
+                server.upstream_resource_metadata_url is None and oauth_endpoints_unresolved(server)
+                for server in snapshot.servers.values()
+            )
         )
 
     async def _publish_refresh(self, revision: int | None, *, reuse_unchanged: bool = False) -> None:
