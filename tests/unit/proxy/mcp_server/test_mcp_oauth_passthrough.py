@@ -828,6 +828,8 @@ async def test_default_discovery_preserves_warm_successes_when_cache_is_full():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("on_startup", [True, False])
 async def test_explicit_metadata_preserves_pinned_issuer_precedence(on_startup, config_only_mcp_manager_factory):
+    from litellm.proxy.mcp_server import mcp_server_manager
+
     manager: Final = config_only_mcp_manager_factory()
     manager._oauth_discovery_on_startup = on_startup
     url: Final = "https://upstream.example.com/mcp"
@@ -860,3 +862,11 @@ async def test_explicit_metadata_preserves_pinned_issuer_precedence(on_startup, 
         assert server.effective_token_url is None
         assert await manager._discover_oauth_metadata_for_server(server) is None
         fetch.assert_awaited_once_with(issuer, issuer, require_issuer=issuer)
+
+        fetch.return_value = mcp_server_manager.MCPOAuthMetadata(
+            authorization_url=issuer + "/authorize", token_url=issuer + "/token", scopes=["profile", "email"]
+        )
+        resolved: Final = await manager._discover_oauth_metadata_for_server(server)
+        assert resolved is not None
+        assert resolved.authorization_url == issuer + "/authorize"
+        assert resolved.scopes is None

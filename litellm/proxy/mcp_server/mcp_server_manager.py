@@ -2411,7 +2411,7 @@ class MCPServerManager:
             return None
         issuers: Final = TypeAdapter(list[str]).validate_python(document.get("authorization_servers"))
         metadata: Final = await (
-            self._fetch_single_authorization_server_metadata(server.issuer, server.issuer, require_issuer=server.issuer)
+            self._fetch_issuer_anchored_oauth_metadata(server.issuer, server_url=None)
             if server.issuer_is_anchored and server.issuer
             else self._fetch_authorization_server_metadata(issuers, server.url or "")
         )
