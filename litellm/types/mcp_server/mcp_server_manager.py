@@ -410,6 +410,15 @@ class MCPServer(LiteLLMBaseModel):
         return self.registration_url or self.configured_registration_url
 
     @property
+    def needs_registration_discovery(self) -> bool:
+        if self.client_id or self.effective_registration_url is not None:
+            return False
+        # Client-driven OAuth can use a document that does not offer dynamic registration.
+        return self.is_dcr_bridge or (
+            self.upstream_resource_metadata_url is not None and self.authorization_server_metadata is None
+        )
+
+    @property
     def has_client_credentials(self) -> bool:
         """True if this server should use the OAuth2 client_credentials (M2M) flow.
 

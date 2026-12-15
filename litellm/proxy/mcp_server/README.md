@@ -68,7 +68,7 @@ mcp_servers:
 
 Configure one entry per client ID. These settings apply to `oauth_delegate` without `dcr_bridge`. The client supplies its LiteLLM key in `x-litellm-api-key`. With no upstream token, LiteLLM returns a 401 pointing to its own discovery endpoint. The client follows the original `authorization_servers` list and handles sign-in and token exchange. It retries with the upstream token in `Authorization` and the LiteLLM key in its separate header.
 
-Use a query-free public MCP route. Put the client ID in the two upstream URLs. Browser sign-in through the dashboard resolves missing endpoints on demand from the configured document. If your issuer requires manual configuration, set `authorization_url`, `token_url`, and `registration_url` as needed.
+Use a query-free public MCP route. Put the client ID in the two upstream URLs. Browser sign-in through the dashboard resolves missing endpoints on demand from the configured document. If your issuer requires manual configuration, set `authorization_url`, `token_url`, and `registration_url` as needed. A pinned issuer takes precedence over manual endpoints. Reload the server configuration to change resolved dashboard endpoints. The TTL below applies to the protected resource document.
 
 An explicit metadata URL must have the same scheme, host, and port as the MCP server. It must serve public JSON directly, without redirects. Each worker fetches it on the first discovery request and caches the original document for 300 seconds by default. Choose a TTL from 1 to 86400 seconds. The first request after expiry fetches a fresh copy. An invalid or unavailable document returns 502 without falling back to another tenant's metadata. Negative results can be cached for up to 60 seconds.
 

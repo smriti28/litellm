@@ -2554,11 +2554,9 @@ async def resolve_ephemeral_dcr_client(
 
 def _register_flow_needed_endpoint(mcp_server: MCPServer) -> str | None:
     """The register flow's deferred-discovery join gate. A DCR bridge with no admin-configured
-    client can only register callers through the upstream's registration endpoint
-    (``oauth_endpoints_unresolved`` keeps its discovery slot armed for exactly this shape), so
-    the flow must keep joining discovery while registration is still missing instead of silently
-    degrading to the dummy short-circuit. Every other shape only needs the authorization url."""
-    if mcp_server.is_dcr_bridge and not mcp_server.client_id and mcp_server.effective_registration_url is None:
+    client and a delegated browser sign-in that needs a temporary client both need
+    registration discovery, even when authorization_url is already configured."""
+    if mcp_server.needs_registration_discovery:
         return None
     return mcp_server.effective_authorization_url
 

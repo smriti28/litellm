@@ -945,7 +945,7 @@ def oauth_endpoints_unresolved(server: MCPServer, *, include_client_metadata: bo
         # can come from resource discovery, so a server that resolved its endpoints but no scopes is
         # still unresolved for its flow.
         return True
-    if server.is_dcr_bridge and not server.client_id and server.effective_registration_url is None:
+    if server.needs_registration_discovery:
         # A DCR bridge with no admin-configured client can only register callers through the
         # upstream's registration endpoint, so a build that resolved the authorize and token
         # endpoints but not registration_endpoint (partial metadata) is still unresolved for its
@@ -2412,7 +2412,7 @@ class MCPServerManager:
         issuers: Final = TypeAdapter(list[str]).validate_python(document.get("authorization_servers"))
         metadata: Final = await (
             self._fetch_single_authorization_server_metadata(server.issuer, server.issuer, require_issuer=server.issuer)
-            if server.issuer
+            if server.issuer_is_anchored and server.issuer
             else self._fetch_authorization_server_metadata(issuers, server.url or "")
         )
         scopes: Final = self._extract_scopes(document.get("scopes_supported"))
@@ -3023,19 +3023,18 @@ class MCPServerManager:
             manual_authorization_url = _blank_to_none(server_config.get("authorization_url"))
             manual_token_url = _blank_to_none(server_config.get("token_url"))
             manual_registration_url = _blank_to_none(server_config.get("registration_url"))
-            is_discovery_auth_type = (
-                server_config.get("upstream_resource_metadata_url") is None
-                and auth_type in UPSTREAM_OAUTH_DISCOVERY_AUTH_TYPES
-            )
+            is_discovery_auth_type = auth_type in UPSTREAM_OAUTH_DISCOVERY_AUTH_TYPES
+            explicit_metadata = server_config.get("upstream_resource_metadata_url") is not None
             obo_needs_discovery = self._obo_needs_endpoint_discovery(
                 auth_type,
                 server_config.get("token_exchange_endpoint"),
                 manual_token_url,
             )
             use_issuer_anchor = _uses_issuer_anchor(manual_issuer, is_discovery_auth_type or obo_needs_discovery)
-            configured_authorization_url = manual_authorization_url
-            configured_token_url = manual_token_url
-            configured_registration_url = manual_registration_url
+            keep_manual_endpoints = not (explicit_metadata and use_issuer_anchor)
+            configured_authorization_url = manual_authorization_url if keep_manual_endpoints else None
+            configured_token_url = manual_token_url if keep_manual_endpoints else None
+            configured_registration_url = manual_registration_url if keep_manual_endpoints else None
             manual_authorization_url, manual_token_url, manual_registration_url = _endpoints_yield_to_issuer(
                 manual_issuer,
                 is_discovery_auth_type,
@@ -3056,7 +3055,7 @@ class MCPServerManager:
                 manual_authorization_url=manual_authorization_url,
                 manual_token_url=manual_token_url,
             )
-            discovery_deferred = should_discover and not self._oauth_discovery_on_startup
+            discovery_deferred = should_discover and (explicit_metadata or not self._oauth_discovery_on_startup)
             if not should_discover or discovery_deferred:
                 mcp_oauth_metadata = None
             elif use_issuer_anchor and manual_issuer is not None:

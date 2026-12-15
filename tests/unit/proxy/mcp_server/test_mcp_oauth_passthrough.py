@@ -761,7 +761,8 @@ async def test_invalid_delegate_discovery_settings_are_rejected(invalid):
 
 
 @pytest.mark.asyncio
-async def test_delegate_browser_sign_in_discovers_endpoints_only_when_needed(config_only_mcp_manager_factory):
+@pytest.mark.parametrize("manual", [False, True])
+async def test_delegate_browser_sign_in_discovers_endpoints_only_when_needed(config_only_mcp_manager_factory, manual):
     from litellm.proxy.mcp_server import mcp_server_manager
 
     manager: Final = config_only_mcp_manager_factory()
@@ -773,6 +774,8 @@ async def test_delegate_browser_sign_in_discovers_endpoints_only_when_needed(con
         "transport": "http",
         "upstream_resource_metadata_url": url + "/metadata?client_id=docs",
     }
+    if manual:
+        config.update(authorization_url=issuer + "/authorize", token_url=issuer + "/token")
     document: Final = {"resource": url, "authorization_servers": [issuer], "scopes_supported": ["read"]}
     metadata: Final = mcp_server_manager.MCPOAuthMetadata(
         authorization_url=issuer + "/authorize", token_url=issuer + "/token", registration_url=issuer + "/register"
@@ -820,3 +823,40 @@ async def test_default_discovery_preserves_warm_successes_when_cache_is_full():
         assert await discoverable_endpoints.fetch_upstream_oauth_protected_resource(server) is None
     assert len(_OAUTH_METADATA_CACHE) == discoverable_endpoints._OAUTH_METADATA_CACHE_MAX_SIZE
     assert all(payload is not None for _, payload in _OAUTH_METADATA_CACHE.values())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on_startup", [True, False])
+async def test_explicit_metadata_preserves_pinned_issuer_precedence(on_startup, config_only_mcp_manager_factory):
+    manager: Final = config_only_mcp_manager_factory()
+    manager._oauth_discovery_on_startup = on_startup
+    url: Final = "https://upstream.example.com/mcp"
+    issuer: Final = "https://identity.example.com/tenant"
+    config: Final = {
+        "url": url,
+        "auth_type": "oauth_delegate",
+        "transport": "http",
+        "upstream_resource_metadata_url": url + "/metadata?client_id=docs",
+        "issuer": issuer,
+        "authorization_url": url + "/authorize",
+        "token_url": url + "/token",
+        "registration_url": url + "/register",
+    }
+    with (
+        patch.object(manager, "_fetch_single_authorization_server_metadata", return_value=None) as fetch,
+        patch.object(
+            discoverable_endpoints,
+            "fetch_upstream_oauth_protected_resource",
+            return_value={"resource": url, "authorization_servers": [url]},
+        ) as prm,
+    ):
+        await manager.load_servers_from_config({"docs": config})
+        server: Final = next(iter(manager.config_mcp_servers.values()))
+        fetch.assert_not_awaited()
+        prm.assert_not_awaited()
+        assert server.issuer_is_anchored
+        assert server.effective_authorization_url is None
+        assert server.effective_registration_url is None
+        assert server.effective_token_url is None
+        assert await manager._discover_oauth_metadata_for_server(server) is None
+        fetch.assert_awaited_once_with(issuer, issuer, require_issuer=issuer)
