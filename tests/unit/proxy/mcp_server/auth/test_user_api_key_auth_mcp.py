@@ -13491,6 +13491,60 @@ async def test_grant_check_rejects_an_empty_only_or_unreadable_key_toolset(
 
 
 @pytest.mark.asyncio
+async def test_grant_check_keeps_unified_access_group_beside_empty_toolset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.auth import auth_checks
+    from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPServerAccess
+    from litellm.types.mcp_server.mcp_toolset import MCPToolset
+
+    monkeypatch.setattr(proxy_server, "mcp_state_cache", DualCache())
+    prisma: Final = MagicMock()
+    prisma.writer_db.litellm_mcptoolsettable.find_many = AsyncMock(
+        return_value=[MCPToolset(toolset_id="ts", toolset_name="selection", tools=[])]
+    )
+    monkeypatch.setattr(proxy_server, "prisma_client", prisma)
+    monkeypatch.setattr(
+        auth_checks,
+        "get_mcp_server_ids_from_access_groups",
+        AsyncMock(return_value=["alpha"]),
+    )
+    permission: Final = LiteLLM_ObjectPermissionTable(object_permission_id="key-policy", mcp_toolsets=["ts"])
+    caller: Final = UserAPIKeyAuth(object_permission=permission, access_group_ids=["group"]).model_copy(
+        update={"requires_fresh_policy": True}
+    )
+
+    access: Final = await MCPRequestHandler.get_mcp_server_access(
+        caller, require_readable_team_policy=True, require_readable_ceilings=True
+    )
+
+    assert access == MCPServerAccess(server_ids=("alpha",), scope="scoped")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("personal_key_owner_teams", [("team-a", "team-b")], indirect=True)
+async def test_personal_key_grant_check_reads_each_owner_team_org_ceiling_from_writer(
+    monkeypatch: pytest.MonkeyPatch,
+    personal_key_owner_teams: UserAPIKeyAuth,
+) -> None:
+    from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPServerAccess
+
+    async def org_ceiling(_: UserAPIKeyAuth, *, from_writer: bool = False) -> list[str]:
+        return ["srv-b"] if from_writer else ["srv-a"]
+
+    monkeypatch.setattr(MCPRequestHandler, "_get_allowed_mcp_servers_for_org", org_ceiling)
+    monkeypatch.setattr(MCPRequestHandler, "_get_allowed_mcp_servers_for_user", AsyncMock(return_value=[]))
+    caller: Final = personal_key_owner_teams.model_copy(update={"requires_fresh_policy": True})
+
+    access: Final = await MCPRequestHandler.get_mcp_server_access(
+        caller, require_readable_team_policy=True, require_readable_ceilings=True
+    )
+
+    assert access == MCPServerAccess(server_ids=("srv-b",), scope="scoped")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("change", ["none", "permission", "group"])
 async def test_grant_check_intersects_stable_agent_links_and_rejects_changes(
     monkeypatch: pytest.MonkeyPatch, rust_auth_stores: RustAuthStores, change: str
