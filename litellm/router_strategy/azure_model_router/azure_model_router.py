@@ -129,9 +129,6 @@ _NATIVE_FIELDS: Final[Mapping[PayloadFormat, frozenset[str]]] = {
     ),
 }
 
-# Responses continuations live in provider-side state that a different model cannot read.
-_STATEFUL_RESPONSES_FIELDS: Final = ("previous_response_id", "conversation")
-
 _REGION_PREFIX: Final = re.compile(r"^(?:us|eu|apac|global|jp|au|ca|us-gov)\.", re.IGNORECASE)
 _VENDOR_PREFIX: Final = re.compile(r"^[a-z]+\.(?=[a-z])", re.IGNORECASE)
 _VERTEX_VERSION_SUFFIX: Final = re.compile(r"@[\w.-]+$")
@@ -233,10 +230,8 @@ def build_rank_payload(
     request_kwargs: Mapping[str, object],
     messages: object = None,
     input: object = None,
-) -> dict[str, object] | None:
-    """The native request fields Rank assesses, or None when the request must not change models."""
-    if payload_format == "responses" and any(request_kwargs.get(key) is not None for key in _STATEFUL_RESPONSES_FIELDS):
-        return None
+) -> dict[str, object]:
+    """The native request fields Rank assesses. The request carries its own history, Rank reads no provider state."""
     payload: Final = {key: value for key, value in request_kwargs.items() if key in _NATIVE_FIELDS[payload_format]}
     if payload_format == "responses":
         if input is not None:
@@ -498,8 +493,6 @@ class AzureModelRouter:
         if payload_format is None:
             raise RankUnavailableError(f"call type {call_type} is not ranked")
         payload: Final = build_rank_payload(payload_format, request_kwargs, messages, input)
-        if payload is None:
-            raise RankUnavailableError("stateful Responses continuation keeps the default model")
         catalog: Final = await self.client.catalog()
         offered: Final = await self._offered_models(request_kwargs, catalog, requested_models)
         if not offered:

@@ -245,13 +245,18 @@ async def test_rank_failures_are_served_by_the_default_model(
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_a_continued_responses_conversation_keeps_the_default_model_without_ranking() -> None:
+async def test_a_responses_follow_up_is_ranked_on_its_own_history() -> None:
     bodies: Final = mock_foundry(first("gpt-5.2"))
+    history: Final = [
+        {"role": "user", "content": "Explain adaptive caching."},
+        {"role": "assistant", "content": "It adapts what it caches based on usage."},
+        {"role": "user", "content": "Give one example."},
+    ]
 
-    reply: Final = await llm_router().aresponses(model="route", input="and then?", previous_response_id="resp_1")
+    reply: Final = await llm_router().aresponses(model="route", input=history, previous_response_id="resp_1")
 
-    assert reply.output[0].content[0].text == "fast"  # pyright: ignore[reportAttributeAccessIssue]  # non-streaming
-    assert bodies == []
+    assert reply.output[0].content[0].text == "strong"  # pyright: ignore[reportAttributeAccessIssue]  # non-streaming
+    assert bodies[0]["payload"] == {"input": history}
 
 
 @pytest.mark.asyncio

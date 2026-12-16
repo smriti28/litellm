@@ -193,7 +193,8 @@ and team may already call.
 * The request's own fields (messages or input, tools, response format, reasoning, and sampling settings) are sent to
   Rank so it can skip models that cannot handle them. Metadata, keys, and headers are never sent.
 * The request is served by Rank's first choice. Retries and configured fallbacks then work as for any model group.
-* Rank timeouts, errors, unknown choices, and `/v1/responses` continuations (`previous_response_id`, `conversation`)
-  are served by the default model.
+* Rank timeouts, errors, and unknown choices are served by the default model.
+* Rank reads no provider-side state, so send the conversation history in `messages` or `input` on every request.
+  `previous_response_id` and `conversation` are not sent to Rank.
 * The routing decision is logged with `router_type: azure_model`, the mode, Rank's ranked models, the Rank request ID,
   the session affinity decision, and on fallback the reason.
