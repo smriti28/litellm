@@ -220,12 +220,12 @@ class PreRoutingStrategies:
         return self._hosted._core_switchyard_routers  # pyright: ignore[reportPrivateUsage]  # see above
 
     @property
-    def azure_model(self) -> StrategyRegistry:
+    def azure_model_router(self) -> StrategyRegistry:
         return self._hosted._core_azure_model_routers  # pyright: ignore[reportPrivateUsage]  # see above
 
     def all(self) -> tuple[StrategyRegistry, ...]:
         """In the order ``_select_pre_routing_strategy`` searches them."""
-        return (self.switchyard, self.azure_model, self.auto, self.complexity, self.adaptive, self.quality)
+        return (self.switchyard, self.azure_model_router, self.auto, self.complexity, self.adaptive, self.quality)
 
     def any_registered(self) -> bool:
         return any(self.all())
@@ -252,7 +252,7 @@ class PreRoutingStrategies:
                 self._init_quality_router(deployment, replace_existing=replace_existing)
             case "switchyard":
                 self._init_switchyard_router(deployment, replace_existing=replace_existing)
-            case "azure_model":
+            case "azure_model_router":
                 self._init_azure_model_router(deployment, replace_existing=replace_existing)
             case _:
                 pass
@@ -264,7 +264,7 @@ class PreRoutingStrategies:
         model_name: Final = deployment.model_name
         tags: Final = _deployment_tags(deployment)
         previous: Final = deployment if replaced else None
-        for registry in (self.auto, self.complexity, self.quality, self.switchyard, self.azure_model):
+        for registry in (self.auto, self.complexity, self.quality, self.switchyard, self.azure_model_router):
             _ = _unregister(registry, model_name, tags, previous)
         if _unregister(self.adaptive, model_name, tags, previous):
             self._sync_adaptive_router_hooks()
@@ -543,7 +543,9 @@ class PreRoutingStrategies:
             ctx=self._ctx,  # pyright: ignore[reportArgumentType]  # the core's RoutingContext
             config=config,
         )
-        self._register(self.azure_model, deployment, router, "Azure-model-router", replace_existing=replace_existing)
+        self._register(
+            self.azure_model_router, deployment, router, "Azure-model-router", replace_existing=replace_existing
+        )
 
     def _init_adaptive_router(self, deployment: Deployment) -> None:
         from litellm.router_strategy.adaptive_router.adaptive_router import AdaptiveRouter

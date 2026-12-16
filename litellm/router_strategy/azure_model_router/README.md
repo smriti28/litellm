@@ -176,7 +176,9 @@ The response is `{"data": [{"model": "gpt-5.1"}, ...], "first_id": ..., "last_id
 or `desc`.
 
 Each model group in your `model_list` is matched to a catalog model by the first of these names that the catalog
-contains, so most deployments need no extra configuration:
+contains, so most deployments need no extra configuration. The router reads the catalog once, on the first routed
+request, and keeps it for 24 hours. If the read fails, it tries again after 60 seconds and matches the derived names
+in the meantime.
 
 1. `model_info.azure_model_router_model`
 2. `model_info.base_model` or `litellm_params.base_model`
@@ -190,11 +192,22 @@ and team may already call.
 
 ## 6. Behavior
 
-* The request's own fields (messages or input, tools, response format, reasoning, and sampling settings) are sent to
-  Rank so it can skip models that cannot handle them. Metadata, keys, and headers are never sent.
+* The whole native request is sent to Rank as `payload`, so it can skip models that cannot handle it. Rank uses the
+  fields it knows and ignores the rest. LiteLLM's own request settings (metadata, keys, proxy headers, retry and
+  fallback settings) and `model` are never sent.
 * The request is served by Rank's first choice. Retries and configured fallbacks then work as for any model group.
 * Rank timeouts, errors, and unknown choices are served by the default model.
 * Rank reads no provider-side state, so send the conversation history in `messages` or `input` on every request.
-  `previous_response_id` and `conversation` are not sent to Rank.
-* The routing decision is logged with `router_type: azure_model`, the mode, Rank's ranked models, the Rank request ID,
-  the session affinity decision, and on fallback the reason.
+* The routing decision is logged as `routing_decision` in the standard logging payload, so it reaches spend logs and
+  every logging callback (OpenTelemetry, Langfuse, Datadog, custom callbacks). It records Rank's response:
+
+  | Field | From Rank |
+  |---|---|
+  | `router_type` | `azure_model_router` |
+  | `routed_model` | The model group that served the request |
+  | `azure_model_router_rank_id` | `id` |
+  | `azure_model_router_mode` | `mode` |
+  | `azure_model_router_candidates` | `candidates[].model`, best first |
+  | `azure_model_router_exclusions` | `exclusions[]` as model to `reason_code` |
+  | `azure_model_router_affinity_decision` | `session_affinity.decision` (`initialize`, `retain`, `switch`, or `none`) |
+  | `azure_model_router_fallback_reason` | Why the default model served the request, when Rank was not used |

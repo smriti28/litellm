@@ -194,7 +194,7 @@ PluginKind: TypeAlias = Literal[
     "quality",
     "adaptive",
     "switchyard",
-    "azure_model",
+    "azure_model_router",
     "routing",
     "budget_limiter",
     "prompt_caching_pins",
@@ -1380,7 +1380,7 @@ class RouterRegistry:
 
     @overload
     def plugins(
-        self, kind: Literal["azure_model"]
+        self, kind: Literal["azure_model_router"]
     ) -> "dict[str, list[TaggedPreRoutingStrategy[AzureModelRouter]]]": ...  # mutable-ok: the live dict
 
     @overload
@@ -1411,7 +1411,7 @@ class RouterRegistry:
             return r._core_adaptive_routers
         if kind == "switchyard":
             return r._core_switchyard_routers
-        if kind == "azure_model":
+        if kind == "azure_model_router":
             return r._core_azure_model_routers
         if kind == "routing":
             return r._core_routing_plugins

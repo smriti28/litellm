@@ -142,6 +142,28 @@ async def test_chat_request_is_served_by_the_model_rank_puts_first() -> None:
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_the_whole_native_request_reaches_rank_without_litellm_kwargs() -> None:
+    bodies: Final = mock_foundry(first("gpt-5.2"))
+
+    _ = await llm_router().acompletion(
+        model="route",
+        messages=HELLO,
+        verbosity="low",
+        provider_extension={"region": "eu"},
+        metadata={"trace": "t-1"},
+        num_retries=0,
+    )
+
+    assert bodies[0]["payload"] == {
+        "messages": HELLO,
+        "verbosity": "low",
+        "provider_extension": {"region": "eu"},
+        "stream": False,
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
 @pytest.mark.parametrize("endpoint", ["anthropic_messages", "aresponses"])
 async def test_messages_and_responses_requests_are_ranked_in_their_native_format(endpoint: str) -> None:
     bodies: Final = mock_foundry(first("gpt-5.2"))
@@ -165,10 +187,28 @@ async def test_messages_and_responses_requests_are_ranked_in_their_native_format
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_the_catalog_is_read_once_and_a_new_deployment_is_still_offered() -> None:
+    bodies: Final = mock_foundry(first("gpt-5.2"))
+    router: Final = llm_router()
+    strategy: Final[AzureModelRouter] = router.registry().plugins("azure_model_router")["route"][0].strategy
+
+    for _ in range(3):
+        _ = await strategy.async_pre_routing_hook("route", {}, HELLO, call_type="acompletion")
+    router.model_list.append(deployment("sonnet", "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"))
+    _ = await strategy.async_pre_routing_hook("route", {}, HELLO, call_type="acompletion")
+
+    catalog_reads: Final = [call for call in respx.calls if "list_models" in str(call.request.url)]
+    assert len(catalog_reads) == 1
+    assert "claude-sonnet-4-5" not in bodies[2]["routing_config"]["models"]  # pyright: ignore[reportIndexIssue]  # JSON body
+    assert "claude-sonnet-4-5" in bodies[3]["routing_config"]["models"]  # pyright: ignore[reportIndexIssue]  # JSON body
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_max_candidate_reaches_rank_and_every_candidate_is_recorded() -> None:
     bodies: Final = mock_foundry(first("gpt-5.2", "gpt-oss-120b"))
     strategy: Final[AzureModelRouter] = (
-        llm_router({"max_candidate": 2}).registry().plugins("azure_model")["route"][0].strategy
+        llm_router({"max_candidate": 2}).registry().plugins("azure_model_router")["route"][0].strategy
     )
 
     routed: Final = await strategy.async_pre_routing_hook("route", {}, HELLO, call_type="acompletion")
@@ -187,7 +227,7 @@ async def test_session_affinity_and_previous_outcome_reach_rank_with_rank_model_
     strategy: Final[AzureModelRouter] = (
         llm_router({"session_affinity": {"strategy": "adaptive"}})
         .registry()
-        .plugins("azure_model")["route"][0]
+        .plugins("azure_model_router")["route"][0]
         .strategy
     )
     outcome: Final = {
@@ -225,7 +265,7 @@ async def test_rank_failures_are_served_by_the_default_model(
 ) -> None:
     _ = mock_foundry(rank)
     proxy: Final = llm_router()
-    strategy: Final[AzureModelRouter] = proxy.registry().plugins("azure_model")["route"][0].strategy
+    strategy: Final[AzureModelRouter] = proxy.registry().plugins("azure_model_router")["route"][0].strategy
 
     routed: Final = await strategy.async_pre_routing_hook("route", {}, HELLO, call_type="acompletion")
     response: Final = await proxy.acompletion(model="route", messages=HELLO)
@@ -233,7 +273,7 @@ async def test_rank_failures_are_served_by_the_default_model(
     assert routed is not None
     assert routed.model == "fast"
     assert routed.routing_decision == {
-        "router_type": "azure_model",
+        "router_type": "azure_model_router",
         "router_model_name": "route",
         "routed_model": "fast",
         "cause": "default_fallback",
@@ -256,7 +296,7 @@ async def test_a_responses_follow_up_is_ranked_on_its_own_history() -> None:
     reply: Final = await llm_router().aresponses(model="route", input=history, previous_response_id="resp_1")
 
     assert reply.output[0].content[0].text == "strong"  # pyright: ignore[reportAttributeAccessIssue]  # non-streaming
-    assert bodies[0]["payload"] == {"input": history}
+    assert bodies[0]["payload"] == {"input": history, "previous_response_id": "resp_1"}
 
 
 @pytest.mark.asyncio
@@ -322,21 +362,37 @@ async def test_invalid_request_options_are_rejected_without_calling_rank(options
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_the_routing_decision_names_rank_candidates() -> None:
-    _ = mock_foundry(first("gpt-5.2", "gpt-5.1"))
-    strategy: Final[AzureModelRouter] = llm_router().registry().plugins("azure_model")["route"][0].strategy
+async def test_the_routing_decision_records_the_rank_response() -> None:
+    _ = mock_foundry(
+        httpx.Response(
+            200,
+            json={
+                "id": "rank-1",
+                "created_at": 1796227200,
+                "mode": "cost",
+                "candidates": [
+                    {"rank": 2, "model": "gpt-5.1"},
+                    {"rank": 1, "model": "gpt-5.2", "version": "2025-12-11"},
+                ],
+                "exclusions": [{"model": "gpt-oss-120b", "reason_code": "incompatible_request"}],
+                "session_affinity": {"strategy": "adaptive", "decision": "initialize"},
+            },
+        )
+    )
+    strategy: Final[AzureModelRouter] = llm_router().registry().plugins("azure_model_router")["route"][0].strategy
     routed: Final = await strategy.async_pre_routing_hook("route", {}, HELLO, call_type="acompletion")
 
     assert routed is not None
     assert routed.routing_decision == {
-        "router_type": "azure_model",
+        "router_type": "azure_model_router",
         "router_model_name": "route",
         "routed_model": "strong",
         "cause": "external_rank",
-        "azure_model_router_mode": "balanced",
+        "azure_model_router_mode": "cost",
         "azure_model_router_candidates": ("gpt-5.2", "gpt-5.1"),
+        "azure_model_router_exclusions": {"gpt-oss-120b": "incompatible_request"},
         "azure_model_router_rank_id": "rank-1",
-        "azure_model_router_affinity_decision": "none",
+        "azure_model_router_affinity_decision": "initialize",
     }
 
 
@@ -346,7 +402,7 @@ async def test_the_routing_decision_names_rank_candidates() -> None:
 async def test_return_raw_model_name_asks_the_proxy_to_show_the_selected_model(enabled: bool) -> None:
     _ = mock_foundry(first("gpt-5.2"))
     strategy: Final[AzureModelRouter] = (
-        llm_router(return_raw_model_name=enabled).registry().plugins("azure_model")["route"][0].strategy
+        llm_router(return_raw_model_name=enabled).registry().plugins("azure_model_router")["route"][0].strategy
     )
     request: Final[dict[str, object]] = {"metadata": {}}
 

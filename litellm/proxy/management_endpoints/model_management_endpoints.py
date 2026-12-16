@@ -861,7 +861,7 @@ _UNIQUE_STRATEGY_ROUTER_LABELS: Final[Mapping[StrategyRouterKind, str]] = Mappin
         "complexity": "Complexity-router",
         "quality": "Quality-router",
         "switchyard": "Switchyard",
-        "azure_model": "Azure-model-router",
+        "azure_model_router": "Azure-model-router",
         "adaptive": "Adaptive-router",
     }
 )

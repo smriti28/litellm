@@ -12,11 +12,12 @@ import os
 import re
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
+from pydantic_core import PydanticSerializationError, to_jsonable_python
 
 import litellm
 from litellm._logging import verbose_router_logger
@@ -35,7 +36,7 @@ from litellm.router_strategy.azure_model_router.config import (
 from litellm.secret_managers.main import get_secret_str
 from litellm.types.llms.custom_http import httpxSpecialProvider
 from litellm.types.router import PreRoutingHookResponse
-from litellm.types.utils import StandardLoggingRoutingDecision
+from litellm.types.utils import StandardLoggingRoutingDecision, is_litellm_owned_kwarg
 
 if TYPE_CHECKING:
     from litellm.router_api import RoutingContext
@@ -47,7 +48,7 @@ MODEL_OVERRIDE_INFO_KEY: Final = "azure_model_router_model"
 _API_VERSION: Final = "v1"
 _PREVIEW_HEADER: Final = {"Foundry-Features": "Rank=V1Preview"}
 _ENTRA_SCOPE: Final = "https://ai.azure.com/.default"
-_CATALOG_TTL_SECONDS: Final = 3600.0
+_CATALOG_TTL_SECONDS: Final = 86400.0
 _CATALOG_RETRY_SECONDS: Final = 60.0
 _CATALOG_MAX_PAGES: Final = 20
 _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
@@ -61,73 +62,6 @@ _CALL_FORMATS: Final[Mapping[str, PayloadFormat]] = {
     "anthropic_messages": "messages",
 }
 
-_NATIVE_FIELDS: Final[Mapping[PayloadFormat, frozenset[str]]] = {
-    "chat_completions": frozenset(
-        {
-            "messages",
-            "tools",
-            "tool_choice",
-            "parallel_tool_calls",
-            "functions",
-            "function_call",
-            "response_format",
-            "reasoning_effort",
-            "verbosity",
-            "max_tokens",
-            "max_completion_tokens",
-            "temperature",
-            "top_p",
-            "n",
-            "stop",
-            "presence_penalty",
-            "frequency_penalty",
-            "logit_bias",
-            "logprobs",
-            "top_logprobs",
-            "seed",
-            "modalities",
-            "audio",
-            "prediction",
-            "web_search_options",
-            "stream",
-            "stream_options",
-        }
-    ),
-    "responses": frozenset(
-        {
-            "input",
-            "instructions",
-            "tools",
-            "tool_choice",
-            "parallel_tool_calls",
-            "max_tool_calls",
-            "text",
-            "reasoning",
-            "max_output_tokens",
-            "temperature",
-            "top_p",
-            "top_logprobs",
-            "truncation",
-            "stream",
-        }
-    ),
-    "messages": frozenset(
-        {
-            "messages",
-            "system",
-            "tools",
-            "tool_choice",
-            "max_tokens",
-            "thinking",
-            "temperature",
-            "top_p",
-            "top_k",
-            "stop_sequences",
-            "output_config",
-            "stream",
-        }
-    ),
-}
 
 _REGION_PREFIX: Final = re.compile(r"^(?:us|eu|apac|global|jp|au|ca|us-gov)\.", re.IGNORECASE)
 _VENDOR_PREFIX: Final = re.compile(r"^[a-z]+\.(?=[a-z])", re.IGNORECASE)
@@ -145,6 +79,8 @@ class RankDecision:
     request_id: str
     candidates: tuple[str, ...]
     affinity_decision: str | None = None
+    mode: str | None = None
+    exclusions: Mapping[str, str] = field(default_factory=dict)
 
 
 def _str(value: object) -> str | None:
@@ -231,14 +167,30 @@ def build_rank_payload(
     messages: object = None,
     input: object = None,
 ) -> dict[str, object]:
-    """The native request fields Rank assesses. The request carries its own history, Rank reads no provider state."""
-    payload: Final = {key: value for key, value in request_kwargs.items() if key in _NATIVE_FIELDS[payload_format]}
+    """The caller's native request for Rank: everything except LiteLLM's own kwargs and ``model``.
+
+    Rank reads the fields it knows and ignores the rest, so the native request goes as sent. LiteLLM-owned kwargs
+    (metadata, proxy headers, credentials, logging objects, retry settings) never leave the gateway.
+    """
+    native: Final = {
+        key: value for key, value in request_kwargs.items() if key != "model" and not is_litellm_owned_kwarg(key)
+    }
     if payload_format == "responses":
         if input is not None:
-            payload["input"] = input
+            native["input"] = input
     elif messages is not None:
-        payload["messages"] = messages
-    return payload
+        native["messages"] = messages
+    return {key: jsonable for key, value in native.items() if (jsonable := _jsonable(value)) is not _UNSERIALIZABLE}
+
+
+_UNSERIALIZABLE: Final = object()
+
+
+def _jsonable(value: object) -> object:
+    try:
+        return to_jsonable_python(value)
+    except PydanticSerializationError:
+        return _UNSERIALIZABLE
 
 
 class _AccessToken(Protocol):
@@ -364,6 +316,12 @@ class FoundryRankClient:
             request_id=_str(body.get("id")) or "",
             candidates=ranked,
             affinity_decision=_str(_mapping(body.get("session_affinity")).get("decision")),
+            mode=_str(body.get("mode")),
+            exclusions={
+                model: _str(e.get("reason_code")) or "unknown"
+                for e in map(_mapping, iter_items(body.get("exclusions") or ()))
+                if (model := _str(e.get("model")))
+            },
         )
 
 
@@ -410,6 +368,7 @@ class AzureModelRouter:
         self.ctx: Final = ctx
         self.config: Final = config
         self.client: Final = client or FoundryRankClient.from_config(config)
+        self._pool: tuple[tuple[object, ...], Mapping[str, str] | None, Mapping[str, str]] | None = None
 
     async def async_pre_routing_hook(
         self,
@@ -439,14 +398,15 @@ class AzureModelRouter:
             verbose_router_logger.exception("AzureModelRouter[%s]: unexpected ranking error", self.model_name)
             return self._fallback(type(error).__name__, messages, mode)
         routing_decision: Final[StandardLoggingRoutingDecision] = {
-            "router_type": "azure_model",
+            "router_type": "azure_model_router",
             "router_model_name": self.model_name,
             "routed_model": groups[0],
             "cause": "external_rank",
-            "azure_model_router_mode": mode,
+            "azure_model_router_mode": decision.mode or mode,
             "azure_model_router_candidates": decision.candidates,
             "azure_model_router_rank_id": decision.request_id,
             "azure_model_router_affinity_decision": decision.affinity_decision or "none",
+            **({"azure_model_router_exclusions": decision.exclusions} if decision.exclusions else {}),
         }
         return PreRoutingHookResponse(model=groups[0], messages=messages, routing_decision=routing_decision)
 
@@ -471,7 +431,7 @@ class AzureModelRouter:
             "AzureModelRouter[%s]: serving default model %s, %s", self.model_name, self.default_model, reason
         )
         routing_decision: Final[StandardLoggingRoutingDecision] = {
-            "router_type": "azure_model",
+            "router_type": "azure_model_router",
             "router_model_name": self.model_name,
             "routed_model": self.default_model,
             "cause": "default_fallback",
@@ -544,7 +504,7 @@ class AzureModelRouter:
         catalog: Mapping[str, str] | None,
         requested: Sequence[str] | None,
     ) -> dict[str, str]:
-        groups: Final = rankable_model_groups(self.ctx.registry().all(), catalog)
+        groups: Final = self._rankable_groups(catalog)
         configured: Final = self.config.routing_config.models
         selected: Final = _select(_select(groups, configured), requested)
         if configured is not None:
@@ -556,6 +516,22 @@ class AzureModelRouter:
             if await _caller_may_use(group, request_kwargs, self.ctx)
         }
         return dict(list(allowed.items())[:MAX_OFFERED_MODELS])
+
+    def _rankable_groups(self, catalog: Mapping[str, str] | None) -> Mapping[str, str]:
+        """``rankable_model_groups``, recomputed only when a deployment or the catalog changes.
+
+        The registry keeps one object per deployment until that deployment is written, so identity tells a change.
+        """
+        deployments: Final = tuple(self.ctx.registry().all())
+        if self._pool is not None and self._pool[1] is catalog and _same_objects(self._pool[0], deployments):
+            return self._pool[2]
+        groups: Final = rankable_model_groups(deployments, catalog)
+        self._pool = (deployments, catalog, groups)
+        return groups
+
+
+def _same_objects(cached: Sequence[object], current: Sequence[object]) -> bool:
+    return len(cached) == len(current) and all(a is b for a, b in zip(cached, current, strict=True))
 
 
 def _select(groups: Mapping[str, str], names: Sequence[str] | None) -> dict[str, str]:
