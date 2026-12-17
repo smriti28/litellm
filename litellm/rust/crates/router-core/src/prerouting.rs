@@ -50,6 +50,13 @@ pub enum PreRouted {
     /// Resolve `model`, served as `group`: the group a session binding stamped on the request,
     /// which the level's fallbacks also look up.
     Bound { model: String, group: String },
+    /// Resolve `model` (served as `group` when set, as [`PreRouted::Bound`] is). If it fails, the
+    /// strategy's own ranked `fallbacks` are tried in order, before any configured chain.
+    Ranked {
+        model: String,
+        group: Option<String>,
+        fallbacks: Vec<String>,
+    },
     /// A custom strategy's pick: serve this deployment, without resolving or filtering.
     Deployment(Arc<Deployment>),
 }
