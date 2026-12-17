@@ -170,10 +170,13 @@ def build_rank_payload(
     """The caller's native request for Rank: everything except LiteLLM's own kwargs and ``model``.
 
     Rank reads the fields it knows and ignores the rest, so the native request goes as sent. LiteLLM-owned kwargs
-    (metadata, proxy headers, credentials, logging objects, retry settings) never leave the gateway.
+    (metadata, proxy headers, credentials, logging objects, retry settings) and its private ``_`` fields never leave
+    the gateway.
     """
     native: Final = {
-        key: value for key, value in request_kwargs.items() if key != "model" and not is_litellm_owned_kwarg(key)
+        key: value
+        for key, value in request_kwargs.items()
+        if key != "model" and not key.startswith("_") and not is_litellm_owned_kwarg(key)
     }
     if payload_format == "responses":
         if input is not None:
@@ -408,7 +411,12 @@ class AzureModelRouter:
             "azure_model_router_affinity_decision": decision.affinity_decision or "none",
             **({"azure_model_router_exclusions": decision.exclusions} if decision.exclusions else {}),
         }
-        return PreRoutingHookResponse(model=groups[0], messages=messages, routing_decision=routing_decision)
+        return PreRoutingHookResponse(
+            model=groups[0],
+            messages=messages,
+            routing_decision=routing_decision,
+            fallbacks=tuple(dict.fromkeys(g for g in (*groups[1:], self.default_model) if g != groups[0])),
+        )
 
     def _request_options(self, request_kwargs: Mapping[str, object]) -> AzureModelRouterRequestOptions:
         """``metadata.azure_model_router`` (or ``litellm_metadata`` on Anthropic Messages), rejected with a 400 when invalid."""

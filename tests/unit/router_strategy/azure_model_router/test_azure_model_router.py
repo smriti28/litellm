@@ -13,6 +13,7 @@ from litellm.types.proxy.auth.user_api_key_auth import UserAPIKeyAuth
 PROJECT: Final = "https://example.services.ai.azure.com/api/projects/demo"
 RANK_URL: Final = f"{PROJECT}/model_router:rank"
 CATALOG_URL: Final = f"{PROJECT}/model_router:list_models"
+DOWN_URL: Final = "https://down.example.com"
 CATALOG: Final = ("gpt-5.1", "gpt-5.2", "gpt-oss-120b", "claude-sonnet-4-5", "DeepSeek-V3.2")
 HELLO: Final = [{"role": "user", "content": "Prove there are infinitely many primes."}]
 
@@ -33,11 +34,22 @@ def deployment(name: str, model: str, **model_info: object) -> dict[str, object]
     }
 
 
-def llm_router(routing_config: Mapping[str, object] | None = None, **config: object) -> litellm.Router:
+def llm_router(
+    routing_config: Mapping[str, object] | None = None, *, strong_fails: bool = False, **config: object
+) -> litellm.Router:
+    strong: Final = (
+        {
+            "model_name": "strong",
+            "litellm_params": {"model": "azure/gpt-5.2", "api_key": "provider-key", "api_base": DOWN_URL},
+        }
+        if strong_fails
+        else deployment("strong", "azure/gpt-5.2")
+    )
     return litellm.Router(
+        num_retries=0,
         model_list=[
             deployment("fast", "azure/team-a-deployment", base_model="gpt-5.1"),
-            deployment("strong", "azure/gpt-5.2"),
+            strong,
             deployment("oss", "azure_ai/gpt-oss-120b"),
             deployment("embeddings", "azure/text-embedding-3-large"),
             {
@@ -53,7 +65,7 @@ def llm_router(routing_config: Mapping[str, object] | None = None, **config: obj
                     },
                 },
             },
-        ]
+        ],
     )
 
 
@@ -183,6 +195,24 @@ async def test_messages_and_responses_requests_are_ranked_in_their_native_format
     assert served == "strong"
     assert bodies[0]["payload_format"] == {"anthropic_messages": "messages", "aresponses": "responses"}[endpoint]
     assert bodies[0]["payload"] == expected_payload
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    ("ranked", "served"),
+    [(("gpt-5.2", "gpt-oss-120b"), "oss"), (("gpt-5.2",), "fast")],
+    ids=["by_the_next_candidate", "by_the_default_model"],
+)
+async def test_a_failing_rank_pick_is_served(ranked: Sequence[str], served: str) -> None:
+    bodies: Final = mock_foundry(first(*ranked))
+    down: Final = respx.post(url__startswith=DOWN_URL).mock(return_value=httpx.Response(500, json={"error": {}}))
+
+    response: Final = await llm_router(strong_fails=True).acompletion(model="route", messages=HELLO)
+
+    assert content(response) == served
+    assert down.call_count == 1
+    assert len(bodies) == 1
 
 
 @pytest.mark.asyncio
@@ -374,7 +404,7 @@ async def test_the_routing_decision_records_the_rank_response() -> None:
                     {"rank": 2, "model": "gpt-5.1"},
                     {"rank": 1, "model": "gpt-5.2", "version": "2025-12-11"},
                 ],
-                "exclusions": [{"model": "gpt-oss-120b", "reason_code": "incompatible_request"}],
+                "exclusions": [{"model": "gpt-oss-120b", "reason_code": "unsupported_by_model_capability"}],
                 "session_affinity": {"strategy": "adaptive", "decision": "initialize"},
             },
         )
@@ -390,7 +420,7 @@ async def test_the_routing_decision_records_the_rank_response() -> None:
         "cause": "external_rank",
         "azure_model_router_mode": "cost",
         "azure_model_router_candidates": ("gpt-5.2", "gpt-5.1"),
-        "azure_model_router_exclusions": {"gpt-oss-120b": "incompatible_request"},
+        "azure_model_router_exclusions": {"gpt-oss-120b": "unsupported_by_model_capability"},
         "azure_model_router_rank_id": "rank-1",
         "azure_model_router_affinity_decision": "initialize",
     }
