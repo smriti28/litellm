@@ -913,6 +913,44 @@ async fn a_pre_routed_group_whose_attempt_fails_falls_back_by_the_chain_of(
 }
 
 #[rstest]
+#[case::with_no_configured_chain(json!({"num_retries": 0}), &["p1", "b1"])]
+#[case::before_the_configured_chain(
+    json!({"num_retries": 0, "fallbacks": [{"primary": ["context"]}]}),
+    &["p1", "b1"]
+)]
+#[tokio::test]
+async fn a_ranked_group_whose_attempt_fails_falls_back_to_the_strategy_ranking_first(
+    #[case] settings: serde_json::Value,
+    #[case] selected: &[&str],
+) {
+    let host = Arc::new(ScriptedHost {
+        pre_routes: Some((
+            "context",
+            PreRouted::Ranked {
+                model: "primary".to_owned(),
+                group: None,
+                fallbacks: vec!["backup".to_owned()],
+            },
+        )),
+        ..ScriptedHost::failing("primary", vec![server_error()])
+    });
+    let router = router(tiers(false), settings, host.clone());
+    let response = router
+        .call(
+            Op::from("acompletion"),
+            RouterRequest {
+                model: "context".to_owned(),
+                pre_routes: true,
+                ..RouterRequest::default()
+            },
+        )
+        .await
+        .map(|response| (response.deployment_id, response.attempted_fallbacks));
+    assert_eq!(response.ok(), Some(("b1".to_owned(), 1)));
+    assert_eq!(host.selected(), selected);
+}
+
+#[rstest]
 #[tokio::test]
 async fn a_bad_request_falls_back_without_retrying(config: RouterConfig) {
     let host = Arc::new(ScriptedHost::failing(

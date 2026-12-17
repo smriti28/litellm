@@ -1469,6 +1469,8 @@ class PreRoutingHookResponse(LiteLLMBaseModel):
     session_affinity_ttl_seconds: int | None = None
     session_affinity_conversation_id: str | None = None
     litellm_params: Mapping[str, object] | None = None
+    fallbacks: Sequence[str] | None = None
+    """Model groups to try in order if ``model`` fails, before any configured fallbacks."""
 
 
 _PreRoutingStrategyT_co = TypeVar("_PreRoutingStrategyT_co", covariant=True)
