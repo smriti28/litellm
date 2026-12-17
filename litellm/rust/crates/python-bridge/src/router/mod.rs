@@ -1315,6 +1315,16 @@ fn pre_route_outcome(outcome: Option<Bound<'_, PyAny>>) -> PyResult<Option<PreRo
     if let Ok(model) = outcome.cast::<PyString>() {
         return Ok(Some(PreRouted::Model(model.to_str()?.to_owned())));
     }
+    // `(model, group | None, fallbacks)`: a strategy's ranked pick and the groups to try after it.
+    if let Ok(triple) = outcome.cast::<PyTuple>()
+        && triple.len() == 3
+    {
+        return Ok(Some(PreRouted::Ranked {
+            model: triple.get_item(0)?.extract()?,
+            group: triple.get_item(1)?.extract()?,
+            fallbacks: triple.get_item(2)?.extract()?,
+        }));
+    }
     // `(model, group)`: the model to resolve, served as the group a session binding stamped.
     if let Ok(pair) = outcome.cast::<PyTuple>()
         && pair.len() == 2
