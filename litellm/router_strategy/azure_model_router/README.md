@@ -105,7 +105,7 @@ model_list:
 |---|---|---|
 | `models` | every rankable model group | Model group names or Rank model IDs Rank may choose from |
 | `mode` | `balanced` | `quality`, `balanced`, or `cost` |
-| `max_candidate` | `1` | How many ranked candidates Rank returns, 1 to 3. The first serves the request, all are logged |
+| `max_candidate` | `1` | How many ranked candidates Rank returns, 1 to 3. The first serves the request, the others are its failover |
 | `require_parameters` | `not litellm.drop_params` | Skip models that cannot honor every request parameter |
 | `session_affinity` | none | `{"strategy": "adaptive"}` or `{"strategy": "none"}` |
 
@@ -195,7 +195,8 @@ and team may already call.
 * The whole native request is sent to Rank as `payload`, so it can skip models that cannot handle it. Rank uses the
   fields it knows and ignores the rest. LiteLLM's own request settings (metadata, keys, proxy headers, retry and
   fallback settings) and `model` are never sent.
-* The request is served by Rank's first choice. Retries and configured fallbacks then work as for any model group.
+* The request is served by Rank's first choice. If it still fails after its retries, Rank's next candidates are
+  tried in order, then the default model, then any fallbacks you configured. Rank is not called again.
 * Rank timeouts, errors, and unknown choices are served by the default model.
 * Rank reads no provider-side state, so send the conversation history in `messages` or `input` on every request.
 * The routing decision is logged as `routing_decision` in the standard logging payload, so it reaches spend logs and
