@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     from litellm.router_rust.surface.registry import UntypedEntry
     from litellm.router_strategy.adaptive_router.adaptive_router import AdaptiveRouter
     from litellm.router_strategy.auto_router.auto_router import AutoRouter
+    from litellm.router_strategy.azure_model_router.azure_model_router import AzureModelRouter
     from litellm.router_strategy.budget_limiter import RouterBudgetLimiting
     from litellm.router_strategy.complexity_router.complexity_router import ComplexityRouter
     from litellm.router_strategy.quality_router.quality_router import QualityRouter
@@ -114,6 +115,7 @@ if TYPE_CHECKING:
     QualityRouters: TypeAlias = dict[str, list[TaggedPreRoutingStrategy[QualityRouter]]]
     AdaptiveRouters: TypeAlias = dict[str, list[TaggedPreRoutingStrategy[AdaptiveRouter]]]
     SwitchyardRouters: TypeAlias = dict[str, list[TaggedPreRoutingStrategy[SwitchyardRouter]]]
+    AzureModelRouters: TypeAlias = dict[str, list[TaggedPreRoutingStrategy[AzureModelRouter]]]
     RoutingPlugins: TypeAlias = list[RoutingPlugin]
     ModelNameSet: TypeAlias = set[str]
 
@@ -124,6 +126,7 @@ if TYPE_CHECKING:
         | QualityRouters
         | AdaptiveRouters
         | SwitchyardRouters
+        | AzureModelRouters
         | RoutingPlugins
         | RouterBudgetLimiting
         | DualCache
@@ -191,6 +194,7 @@ PluginKind: TypeAlias = Literal[
     "quality",
     "adaptive",
     "switchyard",
+    "azure_model_router",
     "routing",
     "budget_limiter",
     "prompt_caching_pins",
@@ -428,6 +432,9 @@ class _RegistryHost(Protocol):
 
     @property
     def _core_switchyard_routers(self) -> "SwitchyardRouters": ...
+
+    @property
+    def _core_azure_model_routers(self) -> "AzureModelRouters": ...
 
     @property
     def _core_routing_plugins(self) -> "RoutingPlugins": ...
@@ -1372,6 +1379,11 @@ class RouterRegistry:
     ) -> "dict[str, list[TaggedPreRoutingStrategy[SwitchyardRouter]]]": ...  # mutable-ok: the live dict
 
     @overload
+    def plugins(
+        self, kind: Literal["azure_model_router"]
+    ) -> "dict[str, list[TaggedPreRoutingStrategy[AzureModelRouter]]]": ...  # mutable-ok: the live dict
+
+    @overload
     def plugins(self, kind: Literal["routing"]) -> "list[RoutingPlugin]": ...  # mutable-ok: the live list
 
     @overload
@@ -1399,6 +1411,8 @@ class RouterRegistry:
             return r._core_adaptive_routers
         if kind == "switchyard":
             return r._core_switchyard_routers
+        if kind == "azure_model_router":
+            return r._core_azure_model_routers
         if kind == "routing":
             return r._core_routing_plugins
         if kind == "budget_limiter":

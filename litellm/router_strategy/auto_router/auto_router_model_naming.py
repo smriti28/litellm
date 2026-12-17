@@ -32,7 +32,9 @@ from litellm.router_strategy.switchyard_router.config import SwitchyardRouterCon
 
 AUTO_ROUTER_MODEL_PREFIX: Final = "auto_router/"
 
-StrategyRouterKind: TypeAlias = Literal["semantic", "complexity", "adaptive", "quality", "switchyard"]
+StrategyRouterKind: TypeAlias = Literal[
+    "semantic", "complexity", "adaptive", "quality", "switchyard", "azure_model_router"
+]
 
 StrategyRouterDependencyRole: TypeAlias = Literal[
     "tier", "default", "classifier", "embedding", "evaluation", "compactor"
@@ -55,6 +57,8 @@ class StrategyRouterDependencyFailure:
 STRATEGY_ROUTER_PARAM_FIELDS: Final[frozenset[str]] = frozenset(
     {
         "switchyard_router_config",
+        "azure_model_router_config",
+        "azure_model_router_default_model",
         "auto_router_config",
         "auto_router_config_path",
         "auto_router_default_model",
@@ -78,6 +82,7 @@ _REQUIRED_FIELD_GROUPS: Final[Mapping[StrategyRouterKind, tuple[tuple[str, ...],
     "complexity": (("complexity_router_config", "complexity_router_default_model"),),
     "adaptive": (("adaptive_router_config",),),
     "quality": (("quality_router_config", "quality_router_default_model"),),
+    "azure_model_router": (("azure_model_router_config", "azure_model_router_default_model"),),
 }
 
 
@@ -99,6 +104,8 @@ def classify_strategy_router_model(model: str) -> StrategyRouterKind | None:
         return "adaptive"
     if remainder.startswith("quality_router"):
         return "quality"
+    if remainder.startswith("azure_model_router"):
+        return "azure_model_router"
     return "semantic"
 
 
@@ -230,6 +237,11 @@ def strategy_router_dependencies(
                     "default",
                 )
             )
+        )
+    if kind == "azure_model_router":
+        router_config: Final = _mapping(litellm_params.get("azure_model_router_config"))
+        return _named(
+            litellm_params.get("azure_model_router_default_model") or router_config.get("default_model"), "default"
         )
     raw_complexity: Final = normalize_classifier_config_aliases(
         _mapping(litellm_params.get("complexity_router_config"))
