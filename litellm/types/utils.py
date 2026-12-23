@@ -3492,7 +3492,7 @@ RoutingDecisionCause = Literal[
     "semantic_match",
     "semantic_no_match",
     "semantic_error",
-    # The Azure model router served the model Foundry Rank put first for this request.
+    # Model Router Rank served the model Rank put first for this request.
     "external_rank",
 ]
 
@@ -3533,16 +3533,16 @@ class StandardLoggingRoutingDecision(TypedDict, total=False):
     """Per-request provenance for a pre-routing strategy (auto-router) decision."""
 
     router_model_name: str
-    router_type: ReadOnly[Literal["complexity", "adaptive", "quality", "semantic", "switchyard", "azure_model_router"]]
+    router_type: ReadOnly[Literal["complexity", "adaptive", "quality", "semantic", "switchyard", "model_router_rank"]]
     switchyard_algorithm: ReadOnly[str]
     switchyard_evidence: ReadOnly[object]
     switchyard_fallback_reason: ReadOnly[str]
-    azure_model_router_mode: ReadOnly[str]
-    azure_model_router_candidates: ReadOnly[Sequence[str]]
-    azure_model_router_rank_id: ReadOnly[str]
-    azure_model_router_affinity_decision: ReadOnly[str]
-    azure_model_router_exclusions: ReadOnly[Mapping[str, str]]
-    azure_model_router_fallback_reason: ReadOnly[str]
+    model_router_rank_mode: ReadOnly[str]
+    model_router_rank_candidates: ReadOnly[Sequence[str]]
+    model_router_rank_id: ReadOnly[str]
+    model_router_rank_affinity_decision: ReadOnly[str]
+    model_router_rank_exclusions: ReadOnly[Mapping[str, str]]
+    model_router_rank_fallback_reason: ReadOnly[str]
     router_config_id: ReadOnly[str]
     router_config_updated_at: ReadOnly[str]
     router_config_fingerprint: ReadOnly[str]
@@ -3615,12 +3615,12 @@ DERIVED_ROUTING_DECISION_FIELDS: Final[frozenset[str]] = frozenset(
     {
         "switchyard_algorithm",
         "switchyard_fallback_reason",
-        "azure_model_router_mode",
-        "azure_model_router_candidates",
-        "azure_model_router_rank_id",
-        "azure_model_router_affinity_decision",
-        "azure_model_router_exclusions",
-        "azure_model_router_fallback_reason",
+        "model_router_rank_mode",
+        "model_router_rank_candidates",
+        "model_router_rank_id",
+        "model_router_rank_affinity_decision",
+        "model_router_rank_exclusions",
+        "model_router_rank_fallback_reason",
         "router_model_name",
         "router_type",
         "router_config_id",

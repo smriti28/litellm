@@ -3,9 +3,9 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-PROJECT_ENDPOINT_ENV: Final = "AZURE_MODEL_ROUTER_PROJECT_ENDPOINT"
-API_KEY_ENV: Final = "AZURE_MODEL_ROUTER_API_KEY"
-REQUEST_OPTIONS_METADATA_KEY: Final = "azure_model_router"
+PROJECT_ENDPOINT_ENV: Final = "MODEL_ROUTER_RANK_PROJECT_ENDPOINT"
+API_KEY_ENV: Final = "MODEL_ROUTER_RANK_API_KEY"
+REQUEST_OPTIONS_METADATA_KEY: Final = "model_router_rank"
 MAX_OFFERED_MODELS: Final = 100
 MAX_CANDIDATES: Final = 3
 RankMode = Literal["quality", "balanced", "cost"]
@@ -35,7 +35,7 @@ class SessionAffinity(BaseModel):
 
 
 class RankRoutingConfig(BaseModel):
-    """Foundry Rank's ``routing_config``, with the same field names and limits as the Rank API.
+    """Model Router Rank's ``routing_config``, with the same field names and limits as the Rank API.
 
     ``models`` accepts Rank model IDs or this router's model group names. Omitted fields use Rank's defaults, except
     ``require_parameters``, which follows ``litellm.drop_params``.
@@ -56,11 +56,11 @@ class RankRoutingConfig(BaseModel):
         )
 
 
-class AzureModelRouterConfig(BaseModel):
-    """``azure_model_router_config``: the Foundry project, Rank's ``routing_config``, and LiteLLM-side settings.
+class ModelRouterRankConfig(BaseModel):
+    """``model_router_rank_config``: the Foundry project, Rank's ``routing_config``, and LiteLLM-side settings.
 
     ``project_endpoint`` and ``api_key`` accept ``os.environ/...`` references and default to
-    ``AZURE_MODEL_ROUTER_PROJECT_ENDPOINT`` and ``AZURE_MODEL_ROUTER_API_KEY``. Without any key the router
+    ``MODEL_ROUTER_RANK_PROJECT_ENDPOINT`` and ``MODEL_ROUTER_RANK_API_KEY``. Without any key the router
     authenticates with Entra ID.
     """
 
@@ -74,29 +74,29 @@ class AzureModelRouterConfig(BaseModel):
     return_raw_model_name: bool = False
 
     @model_validator(mode="after")
-    def validate_targets(self) -> "AzureModelRouterConfig":
+    def validate_targets(self) -> "ModelRouterRankConfig":
         targets: Final = (*(self.routing_config.models or ()), self.default_model or "")
         if any(name.startswith("auto_router/") for name in targets):
-            raise ValueError("Azure model router targets must be concrete models, not auto-router markers")
+            raise ValueError("Model Router Rank targets must be concrete models, not auto-router markers")
         affinity: Final = self.routing_config.session_affinity
         if affinity is not None and affinity.previous_outcome is not None:
             raise ValueError("previous_outcome describes one conversation, so send it per request, not in config")
         return self
 
 
-class AzureModelRouterRequestOptions(BaseModel):
-    """Per-request ``metadata.azure_model_router``. Connection settings are deliberately absent."""
+class ModelRouterRankRequestOptions(BaseModel):
+    """Per-request ``metadata.model_router_rank``. Connection settings are deliberately absent."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     routing_config: RankRoutingConfig = Field(default_factory=RankRoutingConfig)
 
 
-def validate_azure_model_router_config_write(config: Mapping[str, object] | None) -> str | None:
+def validate_model_router_rank_config_write(config: Mapping[str, object] | None) -> str | None:
     if config is None:
         return None
     try:
-        _ = AzureModelRouterConfig.model_validate(config)
+        _ = ModelRouterRankConfig.model_validate(config)
     except ValidationError as error:
-        return f"Invalid azure_model_router_config: {error}"
+        return f"Invalid model_router_rank_config: {error}"
     return None

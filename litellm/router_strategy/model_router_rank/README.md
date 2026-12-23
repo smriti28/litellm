@@ -1,6 +1,6 @@
-# Azure model router (Microsoft Foundry Rank)
+# Model Router Rank
 
-Choose a model for each prompt with the Microsoft Foundry Rank API. You keep your models on any provider, point the
+Choose a model for each prompt with the Model Router Rank API. You keep your models on any provider, point the
 router at a Foundry project, and every request is served by the model Rank ranks best for that request's content and
 settings. Rank only decides. The request is sent through the chosen model's own provider, endpoint, and credentials,
 and Rank never sees those credentials.
@@ -10,11 +10,11 @@ and Rank never sees those credentials.
 Copy the project endpoint and key from your Microsoft Foundry project.
 
 ```bash
-export AZURE_MODEL_ROUTER_PROJECT_ENDPOINT="https://<resource>.services.ai.azure.com/api/projects/<project>"
-export AZURE_MODEL_ROUTER_API_KEY="<foundry project key>"
+export MODEL_ROUTER_RANK_PROJECT_ENDPOINT="https://<resource>.services.ai.azure.com/api/projects/<project>"
+export MODEL_ROUTER_RANK_API_KEY="<foundry project key>"
 ```
 
-Leave `AZURE_MODEL_ROUTER_API_KEY` unset to sign in with Entra ID (`DefaultAzureCredential`) instead.
+Leave `MODEL_ROUTER_RANK_API_KEY` unset to sign in with Entra ID (`DefaultAzureCredential`) instead.
 
 ## 2. Create your router
 
@@ -26,9 +26,9 @@ from litellm import Router
 
 AZURE = {"api_base": os.environ["AZURE_API_BASE"], "api_key": os.environ["AZURE_API_KEY"], "api_version": "2025-04-01-preview"}
 
-azure_model_router_config = {
-    "project_endpoint": os.environ["AZURE_MODEL_ROUTER_PROJECT_ENDPOINT"],
-    "api_key": os.environ["AZURE_MODEL_ROUTER_API_KEY"],
+model_router_rank_config = {
+    "project_endpoint": os.environ["MODEL_ROUTER_RANK_PROJECT_ENDPOINT"],
+    "api_key": os.environ["MODEL_ROUTER_RANK_API_KEY"],
     "return_raw_model_name": True,
     "routing_config": {
         "models": ["gpt-5.1", "gpt-5.2", "gpt-oss-120b"],
@@ -43,11 +43,11 @@ router = Router(
         {"model_name": "gpt-5.2", "litellm_params": {"model": "azure/gpt-5.2", **AZURE}},
         {"model_name": "gpt-oss-120b", "litellm_params": {"model": "azure/gpt-oss-120b", **AZURE}},
         {
-            "model_name": "azure-router",
+            "model_name": "model-router-rank",
             "litellm_params": {
-                "model": "auto_router/azure_model_router",
-                "azure_model_router_config": azure_model_router_config,
-                "azure_model_router_default_model": "gpt-5.1",
+                "model": "auto_router/model_router_rank",
+                "model_router_rank_config": model_router_rank_config,
+                "model_router_rank_default_model": "gpt-5.1",
             },
         },
     ]
@@ -56,7 +56,7 @@ router = Router(
 
 async def main():
     response = await router.acompletion(
-        model="azure-router",
+        model="model-router-rank",
         messages=[{"role": "user", "content": "What is 2+2?"}],
     )
     print("Selected model:", response.model)
@@ -67,19 +67,19 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Call `azure-router` from your application. Rank chooses among the listed models for every request. If Rank cannot
+Call `model-router-rank` from your application. Rank chooses among the listed models for every request. If Rank cannot
 answer, the router uses `gpt-5.1`, the default model.
 
-The same entry works in a proxy `config.yaml`, where applications call `azure-router` through `/v1/chat/completions`,
+The same entry works in a proxy `config.yaml`, where applications call `model-router-rank` through `/v1/chat/completions`,
 `/v1/responses`, or `/v1/messages`.
 
 ```yaml
 model_list:
-  - model_name: azure-router
+  - model_name: model-router-rank
     litellm_params:
-      model: auto_router/azure_model_router
-      azure_model_router_default_model: gpt-5.1
-      azure_model_router_config:
+      model: auto_router/model_router_rank
+      model_router_rank_default_model: gpt-5.1
+      model_router_rank_config:
         return_raw_model_name: true
         routing_config:
           mode: balanced
@@ -88,14 +88,14 @@ model_list:
 
 ## 3. Settings
 
-`azure_model_router_config` holds the connection, LiteLLM-side settings, and Rank's own `routing_config`.
+`model_router_rank_config` holds the connection, LiteLLM-side settings, and Rank's own `routing_config`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `project_endpoint` | `AZURE_MODEL_ROUTER_PROJECT_ENDPOINT` | Foundry project endpoint. Accepts `os.environ/...` |
-| `api_key` | `AZURE_MODEL_ROUTER_API_KEY` | Foundry key. Accepts `os.environ/...`. Without a key, Entra ID is used |
+| `project_endpoint` | `MODEL_ROUTER_RANK_PROJECT_ENDPOINT` | Foundry project endpoint. Accepts `os.environ/...` |
+| `api_key` | `MODEL_ROUTER_RANK_API_KEY` | Foundry key. Accepts `os.environ/...`. Without a key, Entra ID is used |
 | `routing_config` | `{}` | Sent to Rank as its `routing_config`, see below |
-| `default_model` | none | Same as `azure_model_router_default_model`, used whenever Rank cannot answer |
+| `default_model` | none | Same as `model_router_rank_default_model`, used whenever Rank cannot answer |
 | `timeout` | `3` | Seconds to wait for Rank |
 | `return_raw_model_name` | `false` | Return the selected model in `response.model` instead of the router name |
 
@@ -111,15 +111,15 @@ model_list:
 
 ## 4. Change the routing for one request
 
-Send a `routing_config` under `azure_model_router` in the request metadata. Its fields replace the configured ones for
+Send a `routing_config` under `model_router_rank` in the request metadata. Its fields replace the configured ones for
 that request only, and `models` can only narrow the configured list. The endpoint and key cannot be changed per
 request, and invalid values return a 400.
 
 ```python
 response = await router.acompletion(
-    model="azure-router",
+    model="model-router-rank",
     messages=[{"role": "user", "content": "Summarise this contract."}],
-    metadata={"azure_model_router": {"routing_config": {"mode": "quality", "models": ["gpt-5.2"]}}},
+    metadata={"model_router_rank": {"routing_config": {"mode": "quality", "models": ["gpt-5.2"]}}},
 )
 ```
 
@@ -143,9 +143,9 @@ for question in questions:
         session_affinity["previous_outcome"] = previous_outcome
     started_at = int(time.time())
     response = await router.acompletion(
-        model="azure-router",
+        model="model-router-rank",
         messages=messages,
-        metadata={"azure_model_router": {"routing_config": {"session_affinity": session_affinity}}},
+        metadata={"model_router_rank": {"routing_config": {"session_affinity": session_affinity}}},
     )
     messages.append({"role": "assistant", "content": response.choices[0].message.content})
     previous_outcome = {
@@ -157,7 +157,7 @@ for question in questions:
 
 `served_model` may be the model group name, the Rank model ID, or the provider model name in `response.model`, such
 as `gpt-5.1-2025-11-13`, and is sent to Rank as the Rank model ID. Rank's affinity decision for the first candidate
-(`initialize`, `retain`, or `switch`) is logged as `azure_model_router_affinity_decision`. A `strategy` can also be set
+(`initialize`, `retain`, or `switch`) is logged as `model_router_rank_affinity_decision`. A `strategy` can also be set
 in the configured `routing_config` as a default for every request, but `previous_outcome` is only accepted per
 request.
 
@@ -166,8 +166,8 @@ request.
 Rank ranks the models in its catalog. List them with the project's `model_router:list_models` operation:
 
 ```bash
-curl -s "$AZURE_MODEL_ROUTER_PROJECT_ENDPOINT/model_router:list_models?api-version=v1&limit=100" \
-  -H "api-key: $AZURE_MODEL_ROUTER_API_KEY" \
+curl -s "$MODEL_ROUTER_RANK_PROJECT_ENDPOINT/model_router:list_models?api-version=v1&limit=100" \
+  -H "api-key: $MODEL_ROUTER_RANK_API_KEY" \
   -H "Foundry-Features: Rank=V1Preview"
 ```
 
@@ -180,7 +180,7 @@ contains, so most deployments need no extra configuration. The router reads the 
 request, and keeps it for 24 hours. If the read fails, it tries again after 60 seconds and matches the derived names
 in the meantime.
 
-1. `model_info.azure_model_router_model`
+1. `model_info.model_router_rank_model`
 2. `model_info.base_model` or `litellm_params.base_model`
 3. `litellm_params.model` with provider, region, and vendor prefixes and version or date suffixes removed, so
    `bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0` becomes `claude-sonnet-4-5`
@@ -203,11 +203,11 @@ and team may already call.
 
   | Field | From Rank |
   |---|---|
-  | `router_type` | `azure_model_router` |
+  | `router_type` | `model_router_rank` |
   | `routed_model` | The model group that served the request |
-  | `azure_model_router_rank_id` | `id` |
-  | `azure_model_router_mode` | `mode` |
-  | `azure_model_router_candidates` | `candidates[].model`, best first |
-  | `azure_model_router_exclusions` | `exclusions[]` as model to `reason_code` |
-  | `azure_model_router_affinity_decision` | `session_affinity.decision` (`initialize`, `retain`, `switch`, or `none`) |
-  | `azure_model_router_fallback_reason` | Why the default model served the request, when Rank was not used |
+  | `model_router_rank_id` | `id` |
+  | `model_router_rank_mode` | `mode` |
+  | `model_router_rank_candidates` | `candidates[].model`, best first |
+  | `model_router_rank_exclusions` | `exclusions[]` as model to `reason_code` |
+  | `model_router_rank_affinity_decision` | `session_affinity.decision` (`initialize`, `retain`, `switch`, or `none`) |
+  | `model_router_rank_fallback_reason` | Why the default model served the request, when Rank was not used |

@@ -220,12 +220,12 @@ class PreRoutingStrategies:
         return self._hosted._core_switchyard_routers  # pyright: ignore[reportPrivateUsage]  # see above
 
     @property
-    def azure_model_router(self) -> StrategyRegistry:
-        return self._hosted._core_azure_model_routers  # pyright: ignore[reportPrivateUsage]  # see above
+    def model_router_rank(self) -> StrategyRegistry:
+        return self._hosted._core_model_router_ranks  # pyright: ignore[reportPrivateUsage]  # see above
 
     def all(self) -> tuple[StrategyRegistry, ...]:
         """In the order ``_select_pre_routing_strategy`` searches them."""
-        return (self.switchyard, self.azure_model_router, self.auto, self.complexity, self.adaptive, self.quality)
+        return (self.switchyard, self.model_router_rank, self.auto, self.complexity, self.adaptive, self.quality)
 
     def any_registered(self) -> bool:
         return any(self.all())
@@ -238,7 +238,7 @@ class PreRoutingStrategies:
         self._hosted._core_complexity_routers = {}  # pyright: ignore[reportPrivateUsage]  # see above
         self._hosted._core_auto_routers = {}  # pyright: ignore[reportPrivateUsage]  # see above
         self._hosted._core_switchyard_routers = {}  # pyright: ignore[reportPrivateUsage]  # see above
-        self._hosted._core_azure_model_routers = {}  # pyright: ignore[reportPrivateUsage]  # see above
+        self._hosted._core_model_router_ranks = {}  # pyright: ignore[reportPrivateUsage]  # see above
 
     def register(self, deployment: Deployment, *, replace_existing: bool = False) -> None:
         """The end of ``_add_deployment``: an auto, complexity or quality marker registers its router
@@ -252,8 +252,8 @@ class PreRoutingStrategies:
                 self._init_quality_router(deployment, replace_existing=replace_existing)
             case "switchyard":
                 self._init_switchyard_router(deployment, replace_existing=replace_existing)
-            case "azure_model_router":
-                self._init_azure_model_router(deployment, replace_existing=replace_existing)
+            case "model_router_rank":
+                self._init_model_router_rank(deployment, replace_existing=replace_existing)
             case _:
                 pass
 
@@ -264,7 +264,7 @@ class PreRoutingStrategies:
         model_name: Final = deployment.model_name
         tags: Final = _deployment_tags(deployment)
         previous: Final = deployment if replaced else None
-        for registry in (self.auto, self.complexity, self.quality, self.switchyard, self.azure_model_router):
+        for registry in (self.auto, self.complexity, self.quality, self.switchyard, self.model_router_rank):
             _ = _unregister(registry, model_name, tags, previous)
         if _unregister(self.adaptive, model_name, tags, previous):
             self._sync_adaptive_router_hooks()
@@ -524,27 +524,27 @@ class PreRoutingStrategies:
         router: Final = SwitchyardRouter(deployment.model_name, config, build_algorithm(config), complete_judge, decide)
         self._register(self.switchyard, deployment, router, "Switchyard", replace_existing=replace_existing)
 
-    def _init_azure_model_router(self, deployment: Deployment, *, replace_existing: bool = False) -> None:
-        from litellm.router_strategy.azure_model_router.azure_model_router import AzureModelRouter
-        from litellm.router_strategy.azure_model_router.config import AzureModelRouterConfig
+    def _init_model_router_rank(self, deployment: Deployment, *, replace_existing: bool = False) -> None:
+        from litellm.router_strategy.model_router_rank.config import ModelRouterRankConfig
+        from litellm.router_strategy.model_router_rank.model_router_rank import ModelRouterRank
 
-        config: Final = AzureModelRouterConfig.model_validate(deployment.litellm_params.azure_model_router_config or {})
-        default_model: Final = deployment.litellm_params.azure_model_router_default_model or config.default_model
+        config: Final = ModelRouterRankConfig.model_validate(deployment.litellm_params.model_router_rank_config or {})
+        default_model: Final = deployment.litellm_params.model_router_rank_default_model or config.default_model
         if default_model is None:
             raise ValueError(
-                "azure_model_router_default_model is required for azure-model-router deployments, "
-                "or set default_model in azure_model_router_config. Please configure it in the litellm_params"
+                "model_router_rank_default_model is required for model-router-rank deployments, "
+                "or set default_model in model_router_rank_config. Please configure it in the litellm_params"
             )
         if deployment.model_name == default_model or deployment.model_name in (config.routing_config.models or ()):
-            raise ValueError("The Azure model router cannot route to itself")
-        router: Final = AzureModelRouter(
+            raise ValueError("Model Router Rank cannot route to itself")
+        router: Final = ModelRouterRank(
             model_name=deployment.model_name,
             default_model=default_model,
             ctx=self._ctx,  # pyright: ignore[reportArgumentType]  # the core's RoutingContext
             config=config,
         )
         self._register(
-            self.azure_model_router, deployment, router, "Azure-model-router", replace_existing=replace_existing
+            self.model_router_rank, deployment, router, "Model-router-rank", replace_existing=replace_existing
         )
 
     def _init_adaptive_router(self, deployment: Deployment) -> None:

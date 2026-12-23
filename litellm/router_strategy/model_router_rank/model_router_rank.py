@@ -1,7 +1,7 @@
 """
-Azure model router: picks a configured model group per request with the Microsoft Foundry Rank API.
+Model Router Rank: picks a configured model group per request with the Model Router Rank API.
 
-The marker ``auto_router/azure_model_router`` sends each request's native payload and the Rank IDs of the
+The marker ``auto_router/model_router_rank`` sends each request's native payload and the Rank IDs of the
 configured model groups to ``{project}/model_router:rank``. Rank returns the best model for the request, and the
 router serves it through that model group's own provider, endpoint, and credentials. Rank only decides, it never
 executes or sees provider credentials. Any Rank failure serves the request with the default model.
@@ -24,13 +24,13 @@ from litellm._logging import verbose_router_logger
 from litellm.constants import RETURN_RAW_MODEL_NAME_METADATA_KEY
 from litellm.litellm_core_utils.core_helpers import get_metadata_variable_name_from_kwargs, iter_items
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, get_async_httpx_client
-from litellm.router_strategy.azure_model_router.config import (
+from litellm.router_strategy.model_router_rank.config import (
     API_KEY_ENV,
     MAX_OFFERED_MODELS,
     PROJECT_ENDPOINT_ENV,
     REQUEST_OPTIONS_METADATA_KEY,
-    AzureModelRouterConfig,
-    AzureModelRouterRequestOptions,
+    ModelRouterRankConfig,
+    ModelRouterRankRequestOptions,
     RankRoutingConfig,
 )
 from litellm.secret_managers.main import get_secret_str
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 PayloadFormat = Literal["chat_completions", "responses", "messages"]
 
-MODEL_OVERRIDE_INFO_KEY: Final = "azure_model_router_model"
+MODEL_OVERRIDE_INFO_KEY: Final = "model_router_rank_model"
 
 _API_VERSION: Final = "v1"
 _PREVIEW_HEADER: Final = {"Foundry-Features": "Rank=V1Preview"}
@@ -205,7 +205,7 @@ class _TokenCredential(Protocol):
     def get_token(self, *scopes: str) -> _AccessToken: ...
 
 
-class FoundryRankClient:
+class ModelRouterRankClient:
     """Calls a Foundry project's ``model_router:rank`` and ``model_router:list_models`` operations."""
 
     def __init__(
@@ -227,11 +227,11 @@ class FoundryRankClient:
         self._catalog_lock: Final = asyncio.Lock()
 
     @classmethod
-    def from_config(cls, config: AzureModelRouterConfig) -> "FoundryRankClient":
+    def from_config(cls, config: ModelRouterRankConfig) -> "ModelRouterRankClient":
         endpoint: Final = _resolve(config.project_endpoint, PROJECT_ENDPOINT_ENV)
         if endpoint is None:
             raise ValueError(
-                f"azure_model_router_config.project_endpoint or {PROJECT_ENDPOINT_ENV} is required, "
+                f"model_router_rank_config.project_endpoint or {PROJECT_ENDPOINT_ENV} is required, "
                 "e.g. https://<resource>.services.ai.azure.com/api/projects/<project>"
             )
         return cls(endpoint, api_key=_resolve(config.api_key, API_KEY_ENV), timeout=config.timeout)
@@ -262,7 +262,7 @@ class FoundryRankClient:
                 self._catalog_expires_at = time.monotonic() + _CATALOG_TTL_SECONDS
             except (httpx.HTTPError, ValidationError, ValueError, KeyError) as error:
                 verbose_router_logger.warning(
-                    "AzureModelRouter: list_models failed (%s), offering derived model IDs", type(error).__name__
+                    "ModelRouterRank: list_models failed (%s), offering derived model IDs", type(error).__name__
                 )
                 self._catalog = None
                 self._catalog_expires_at = time.monotonic() + _CATALOG_RETRY_SECONDS
@@ -352,22 +352,22 @@ async def _caller_may_use(group: str, request_kwargs: Mapping[str, object], ctx:
     return True
 
 
-class AzureModelRouter:
-    """Pre-routing strategy for ``auto_router/azure_model_router`` deployments."""
+class ModelRouterRank:
+    """Pre-routing strategy for ``auto_router/model_router_rank`` deployments."""
 
     def __init__(
         self,
         model_name: str,
         default_model: str,
         ctx: "RoutingContext",
-        config: AzureModelRouterConfig,
-        client: FoundryRankClient | None = None,
+        config: ModelRouterRankConfig,
+        client: ModelRouterRankClient | None = None,
     ) -> None:
         self.model_name: Final = model_name
         self.default_model: Final = default_model
         self.ctx: Final = ctx
         self.config: Final = config
-        self.client: Final = client or FoundryRankClient.from_config(config)
+        self.client: Final = client or ModelRouterRankClient.from_config(config)
         self._pool: tuple[tuple[object, ...], Mapping[str, str] | None, Mapping[str, str]] | None = None
 
     async def async_pre_routing_hook(
@@ -395,48 +395,48 @@ class AzureModelRouter:
         except RankUnavailableError as error:
             return self._fallback(str(error), messages, mode)
         except Exception as error:  # noqa: BLE001  # ranking is an optimisation and must never fail the request
-            verbose_router_logger.exception("AzureModelRouter[%s]: unexpected ranking error", self.model_name)
+            verbose_router_logger.exception("ModelRouterRank[%s]: unexpected ranking error", self.model_name)
             return self._fallback(type(error).__name__, messages, mode)
         routing_decision: Final[StandardLoggingRoutingDecision] = {
-            "router_type": "azure_model_router",
+            "router_type": "model_router_rank",
             "router_model_name": self.model_name,
             "routed_model": groups[0],
             "cause": "external_rank",
-            "azure_model_router_mode": decision.mode or mode,
-            "azure_model_router_candidates": decision.candidates,
-            "azure_model_router_rank_id": decision.request_id,
-            "azure_model_router_affinity_decision": decision.affinity_decision or "none",
-            **({"azure_model_router_exclusions": decision.exclusions} if decision.exclusions else {}),
+            "model_router_rank_mode": decision.mode or mode,
+            "model_router_rank_candidates": decision.candidates,
+            "model_router_rank_id": decision.request_id,
+            "model_router_rank_affinity_decision": decision.affinity_decision or "none",
+            **({"model_router_rank_exclusions": decision.exclusions} if decision.exclusions else {}),
         }
         return PreRoutingHookResponse(model=groups[0], messages=messages, routing_decision=routing_decision)
 
-    def _request_options(self, request_kwargs: Mapping[str, object]) -> AzureModelRouterRequestOptions:
-        """``metadata.azure_model_router`` (or ``litellm_metadata`` on Anthropic Messages), rejected with a 400 when invalid."""
+    def _request_options(self, request_kwargs: Mapping[str, object]) -> ModelRouterRankRequestOptions:
+        """``metadata.model_router_rank`` (or ``litellm_metadata`` on Anthropic Messages), rejected with a 400 when invalid."""
         for bucket in ("metadata", "litellm_metadata"):
             raw = _mapping(request_kwargs.get(bucket)).get(REQUEST_OPTIONS_METADATA_KEY)
             if raw is None:
                 continue
             try:
-                return AzureModelRouterRequestOptions.model_validate(raw)
+                return ModelRouterRankRequestOptions.model_validate(raw)
             except ValidationError as error:
                 raise litellm.BadRequestError(
                     message=f"Invalid {bucket}.{REQUEST_OPTIONS_METADATA_KEY}: {error}",
                     model=self.model_name,
-                    llm_provider="azure_model_router",
+                    llm_provider="model_router_rank",
                 ) from error
-        return AzureModelRouterRequestOptions()
+        return ModelRouterRankRequestOptions()
 
     def _fallback(self, reason: str, messages: list[dict[str, object]] | None, mode: str) -> PreRoutingHookResponse:
         verbose_router_logger.warning(
-            "AzureModelRouter[%s]: serving default model %s, %s", self.model_name, self.default_model, reason
+            "ModelRouterRank[%s]: serving default model %s, %s", self.model_name, self.default_model, reason
         )
         routing_decision: Final[StandardLoggingRoutingDecision] = {
-            "router_type": "azure_model_router",
+            "router_type": "model_router_rank",
             "router_model_name": self.model_name,
             "routed_model": self.default_model,
             "cause": "default_fallback",
-            "azure_model_router_mode": mode,
-            "azure_model_router_fallback_reason": reason,
+            "model_router_rank_mode": mode,
+            "model_router_rank_fallback_reason": reason,
         }
         return PreRoutingHookResponse(model=self.default_model, messages=messages, routing_decision=routing_decision)
 
