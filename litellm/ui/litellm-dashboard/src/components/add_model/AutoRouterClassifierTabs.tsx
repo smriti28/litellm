@@ -130,6 +130,13 @@ export function ClassifierMenu({
   );
 }
 
+/** Strategy card grid by how many own-form strategies (Switchyard, Model Router Rank) are offered. */
+const STRATEGY_GRIDS = [
+  "grid gap-3 sm:grid-cols-3",
+  "grid gap-3 sm:grid-cols-2 xl:grid-cols-4",
+  "grid gap-3 sm:grid-cols-2 xl:grid-cols-3",
+] as const;
+
 interface AutoRouterClassifierTabsProps {
   value: ComplexityRouterConfigValue;
   onChange: (value: ComplexityRouterConfigValue) => void;
@@ -137,6 +144,7 @@ interface AutoRouterClassifierTabsProps {
   judgeModel?: React.ReactNode;
   decisionModel?: React.ReactNode;
   switchyard?: { selected: boolean; onSelect: () => void; fields: React.ReactNode };
+  modelRouterRank?: { selected: boolean; onSelect: () => void; fields: React.ReactNode };
 }
 
 const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
@@ -146,6 +154,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
   judgeModel,
   decisionModel,
   switchyard,
+  modelRouterRank,
 }) => {
   const { t } = useTranslation();
   const id = useId();
@@ -162,7 +171,12 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
     jev: "jev",
     custom: "custom",
   };
-  const family = switchyard?.selected ? "switchyard" : familyByType[classifierType];
+  const ownFormFamilies = [
+    ["model_router_rank", modelRouterRank],
+    ["switchyard", switchyard],
+  ] as const;
+  const family = ownFormFamilies.find(([, option]) => option?.selected)?.[0] ?? familyByType[classifierType];
+  const ownForm = family === "switchyard" || family === "model_router_rank";
   const hasCustomTiers = Boolean(value.custom_tier_set);
   const changeType = (next: ClassifierType) => {
     if (next !== classifierType) onChange(transitionClassifierType(value, next));
@@ -170,6 +184,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
 
   const changeFamily = (next: unknown) => {
     if (next === "switchyard") return switchyard?.onSelect();
+    if (next === "model_router_rank") return modelRouterRank?.onSelect();
     if (next === family) return;
     if (next === familyByType[classifierType]) return onChange(value);
     if (next === "heuristics") changeType("heuristic");
@@ -215,7 +230,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
         <RadioGroup
           value={family}
           onValueChange={changeFamily}
-          className={switchyard ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-3 sm:grid-cols-3"}
+          className={STRATEGY_GRIDS[Number(Boolean(switchyard)) + Number(Boolean(modelRouterRank))]}
         >
           {[
             {
@@ -235,6 +250,15 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
                     value: "switchyard",
                     label: productNames.switchyard,
                     description: t("addModel.autoRouterClassifierTabs.families.switchyardDescription"),
+                  },
+                ]
+              : []),
+            ...(modelRouterRank
+              ? [
+                  {
+                    value: "model_router_rank",
+                    label: productNames.modelRouterRank,
+                    description: t("addModel.autoRouterClassifierTabs.families.modelRouterRankDescription"),
                   },
                 ]
               : []),
@@ -263,6 +287,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
         </RadioGroup>
       </fieldset>
       {family === "switchyard" && switchyard?.fields}
+      {family === "model_router_rank" && modelRouterRank?.fields}
       {family === "jev" &&
         (decisionModel ?? (
           <div className="space-y-2">
@@ -374,7 +399,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
           </p>
         </div>
       )}
-      {family !== "switchyard" && hasCustomTiers && (
+      {!ownForm && hasCustomTiers && (
         <p className="text-xs text-muted-foreground">{t("addModel.autoRouterClassifierTabs.restoreStandardTiers")}</p>
       )}
       {availability.data?.error && !availability.isChecking && (
@@ -391,7 +416,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
           </button>
         </p>
       )}
-      {family !== "switchyard" && children}
+      {!ownForm && children}
     </div>
   );
 };

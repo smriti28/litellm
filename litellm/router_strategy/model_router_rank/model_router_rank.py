@@ -153,6 +153,22 @@ def rankable_model_groups(deployments: Iterable[object], catalog: Mapping[str, s
     return groups
 
 
+def model_group_rank_ids(deployments: Iterable[object], catalog: Mapping[str, str]) -> dict[str, str | None]:
+    """Each model group, strategy markers excluded, and the Rank ID its first matching deployment maps to.
+
+    ``None`` when no deployment of the group is in Rank's catalog.
+    """
+    groups: Final[dict[str, str | None]] = {}
+    for entry in deployments:
+        deployment = _mapping(entry)
+        group = _str(deployment.get("model_name"))
+        model = _str(_mapping(deployment.get("litellm_params")).get("model")) or ""
+        if group is None or model.startswith("auto_router/") or groups.get(group) is not None:
+            continue
+        groups[group] = _rank_id(deployment, catalog)
+    return groups
+
+
 def payload_format_for(call_type: str | None, messages: object, input: object) -> PayloadFormat | None:
     if call_type is not None:
         return _CALL_FORMATS.get(call_type)
