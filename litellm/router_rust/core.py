@@ -1378,6 +1378,7 @@ _HOSTED_STATE: Final = frozenset(
         "_core_complexity_routers",
         "_core_quality_routers",
         "_core_switchyard_routers",
+        "_core_model_router_ranks",
         "_core_adaptive_routers",
         "_core_routing_plugins",
         "_core_deployment_latency_map",

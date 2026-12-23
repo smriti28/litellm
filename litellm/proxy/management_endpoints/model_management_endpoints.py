@@ -523,11 +523,15 @@ def _strategy_router_write_violation(
     """
     if incoming_params is None:
         return None
+    from litellm.router_strategy.model_router_rank.config import validate_model_router_rank_config_write
     from litellm.router_strategy.switchyard_router.config import validate_switchyard_config_write
 
     switchyard_violation: Final = validate_switchyard_config_write(incoming_params.switchyard_router_config)
     if switchyard_violation is not None:
         return switchyard_violation
+    rank_violation: Final = validate_model_router_rank_config_write(incoming_params.model_router_rank_config)
+    if rank_violation is not None:
+        return rank_violation
     carries_config: Final = incoming_params.complexity_router_config is not None
     config_violation: Final = validate_complexity_router_config_write(
         complexity_router_config=(
@@ -857,6 +861,7 @@ _UNIQUE_STRATEGY_ROUTER_LABELS: Final[Mapping[StrategyRouterKind, str]] = Mappin
         "complexity": "Complexity-router",
         "quality": "Quality-router",
         "switchyard": "Switchyard",
+        "model_router_rank": "Model-router-rank",
         "adaptive": "Adaptive-router",
     }
 )

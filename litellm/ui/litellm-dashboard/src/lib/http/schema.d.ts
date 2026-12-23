@@ -40413,6 +40413,12 @@ export interface components {
             aws_web_identity_token?: string | null;
             /** Azure Ad Token */
             azure_ad_token?: string | null;
+            /** Model Router Rank Config */
+            model_router_rank_config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Model Router Rank Default Model */
+            model_router_rank_default_model?: string | null;
             /** Azure Password */
             azure_password?: string | null;
             /** Azure Scope */
@@ -53025,6 +53031,20 @@ export interface components {
          * @description Per-request provenance for a pre-routing strategy (auto-router) decision.
          */
         StandardLoggingRoutingDecision: {
+            /** Model Router Rank Affinity Decision */
+            model_router_rank_affinity_decision?: string;
+            /** Model Router Rank Candidates */
+            model_router_rank_candidates?: string[];
+            /** Model Router Rank Exclusions */
+            model_router_rank_exclusions?: {
+                [key: string]: string;
+            };
+            /** Model Router Rank Fallback Reason */
+            model_router_rank_fallback_reason?: string;
+            /** Model Router Rank Mode */
+            model_router_rank_mode?: string;
+            /** Model Router Rank Rank Id */
+            model_router_rank_id?: string;
             /**
              * Cause
              * @enum {string}
@@ -58564,6 +58584,12 @@ export interface components {
             aws_web_identity_token?: string | null;
             /** Azure Ad Token */
             azure_ad_token?: string | null;
+            /** Model Router Rank Config */
+            model_router_rank_config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Model Router Rank Default Model */
+            model_router_rank_default_model?: string | null;
             /** Azure Password */
             azure_password?: string | null;
             /** Azure Scope */

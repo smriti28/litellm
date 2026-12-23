@@ -706,6 +706,8 @@ class GenericLiteLLMParams(CredentialLiteLLMParams, CustomPricingLiteLLMParams):
 
     # auto-router params
     switchyard_router_config: Mapping[str, object] | None = None
+    model_router_rank_config: Mapping[str, object] | None = None
+    model_router_rank_default_model: str | None = None
     auto_router_config_path: str | None = None
     auto_router_config: str | None = None
     auto_router_default_model: str | None = None
