@@ -831,9 +831,10 @@ class PreRouter:
         run_plugins: Callable[[str], Awaitable[None]] | None = None,
         pass_through: bool = False,
         call_type: str | None = None,
-    ) -> str | None:
+    ) -> str | tuple[str, tuple[str, ...]] | None:
         """The start of ``_async_get_available_deployment``: run the hook, record its pick and pin the
-        tier's litellm_params. The model group to resolve, or ``None`` to resolve ``model`` itself.
+        tier's litellm_params. The model group to resolve, or ``None`` to resolve ``model`` itself;
+        with the hook's own fallbacks for that group when it ranked any.
         ``pass_through`` is ``_async_get_available_deployment_for_pass_through``, which runs the hook
         whatever the router's strategy."""
         if not pass_through and not picks_async(router_strategy):
@@ -857,7 +858,9 @@ class PreRouter:
         self._pin_tier_params(
             routed, response.litellm_params if response is not None else None, request_kwargs, responses_call
         )
-        return routed if response is not None else None
+        if response is None:
+            return None
+        return (routed, tuple(response.fallbacks)) if response.fallbacks else routed
 
     # -- the hook --------------------------------------------------------------------------------
 

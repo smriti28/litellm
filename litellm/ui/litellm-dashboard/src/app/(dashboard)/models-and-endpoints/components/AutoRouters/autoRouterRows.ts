@@ -110,6 +110,10 @@ const PRESENTERS: Record<AutoRouterKind, (config: Record<string, unknown>) => Pr
     );
     return { typeLabel: i18n.t("modelsAndEndpoints.autoRouterRows.types.semantic"), targets: routes };
   },
+  model_router_rank: (config) => ({
+    typeLabel: productNames.modelRouterRank,
+    targets: dedupe(asStringArray(asRecord(config.routing_config).models)),
+  }),
   adaptive: (config) => configManaged(i18n.t("modelsAndEndpoints.autoRouterRows.types.adaptive"), config),
   quality: (config) => configManaged(i18n.t("modelsAndEndpoints.autoRouterRows.types.quality"), config),
 };

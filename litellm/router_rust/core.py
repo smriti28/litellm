@@ -4288,9 +4288,14 @@ def _sleep_seconds(step: Mapping[str, object]) -> float:
 
 def _served_as(routed: object, request: Mapping[str, object]) -> object:
     """A pre-routed group, paired with the group the hook stamped the request as served for
-    (``fallback_lookup_groups``' routed group) when that differs: the level's fallbacks look it up."""
+    (``fallback_lookup_groups``' routed group) when that differs: the level's fallbacks look it up.
+    A group the hook ranked fallbacks for goes as ``(group, served_as | None, fallbacks)``."""
     from litellm.litellm_core_utils.core_helpers import get_metadata_variable_name_from_kwargs
 
+    if isinstance(routed, tuple):
+        group, fallbacks = routed
+        served: Final = _served_as(group, request)
+        return (group, served[1] if isinstance(served, tuple) else None, list(fallbacks))
     if not isinstance(routed, str):
         return routed
     metadata: Final = request.get(get_metadata_variable_name_from_kwargs(dict(request)))

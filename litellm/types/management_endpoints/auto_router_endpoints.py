@@ -54,6 +54,26 @@ class AutoRouterAvailabilityResponse(LiteLLMBaseModel):
     error: str | None = None
 
 
+class ModelRouterRankModelsRequest(LiteLLMBaseModel):
+    """A Foundry project to read Rank's model catalog from. Nothing is saved."""
+
+    project_endpoint: str = Field(
+        min_length=1, description="https://<resource>.services.ai.azure.com/api/projects/<project>"
+    )
+    api_key: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Foundry project key, or an os.environ/ reference. Omit to authenticate with Entra ID",
+    )
+
+
+class ModelRouterRankModelsResponse(LiteLLMBaseModel):
+    """The proxy's model groups, split by whether Model Router Rank can rank them."""
+
+    supported: tuple[str, ...] = Field(description="Model groups Rank's catalog contains")
+    unsupported: tuple[str, ...] = Field(description="Model groups Rank's catalog does not contain")
+
+
 class AutoRouterRoutingTestResponse(LiteLLMBaseModel):
     """Where one prompt would have been routed, and why."""
 

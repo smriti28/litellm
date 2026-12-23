@@ -2204,6 +2204,19 @@ export const testAutoRouterRouting = async (
   }
 };
 
+export interface ModelRouterRankModels {
+  supported: string[];
+  unsupported: string[];
+}
+
+// Which deployed model groups Model Router Rank can rank, matched by the proxy the same way the
+// Model Router Rank matches them at request time. Proxy admins only.
+export const listModelRouterRankModels = (
+  accessToken: string,
+  request: { project_endpoint: string; api_key?: string },
+): Promise<ModelRouterRankModels> =>
+  apiClient.post<ModelRouterRankModels>("/auto_router/model_router_rank/models", { accessToken, body: request });
+
 interface ComplexityRouterConfigValidation {
   valid: boolean;
   error?: string | null;

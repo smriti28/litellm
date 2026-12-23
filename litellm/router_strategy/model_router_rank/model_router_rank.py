@@ -153,6 +153,22 @@ def rankable_model_groups(deployments: Iterable[object], catalog: Mapping[str, s
     return groups
 
 
+def model_group_rank_ids(deployments: Iterable[object], catalog: Mapping[str, str]) -> dict[str, str | None]:
+    """Each model group, strategy markers excluded, and the Rank ID its first matching deployment maps to.
+
+    ``None`` when no deployment of the group is in Rank's catalog.
+    """
+    groups: Final[dict[str, str | None]] = {}
+    for entry in deployments:
+        deployment = _mapping(entry)
+        group = _str(deployment.get("model_name"))
+        model = _str(_mapping(deployment.get("litellm_params")).get("model")) or ""
+        if group is None or model.startswith("auto_router/") or groups.get(group) is not None:
+            continue
+        groups[group] = _rank_id(deployment, catalog)
+    return groups
+
+
 def payload_format_for(call_type: str | None, messages: object, input: object) -> PayloadFormat | None:
     if call_type is not None:
         return _CALL_FORMATS.get(call_type)
@@ -170,10 +186,13 @@ def build_rank_payload(
     """The caller's native request for Rank: everything except LiteLLM's own kwargs and ``model``.
 
     Rank reads the fields it knows and ignores the rest, so the native request goes as sent. LiteLLM-owned kwargs
-    (metadata, proxy headers, credentials, logging objects, retry settings) never leave the gateway.
+    (metadata, proxy headers, credentials, logging objects, retry settings) and its private ``_`` fields never leave
+    the gateway.
     """
     native: Final = {
-        key: value for key, value in request_kwargs.items() if key != "model" and not is_litellm_owned_kwarg(key)
+        key: value
+        for key, value in request_kwargs.items()
+        if key != "model" and not key.startswith("_") and not is_litellm_owned_kwarg(key)
     }
     if payload_format == "responses":
         if input is not None:
@@ -408,7 +427,12 @@ class ModelRouterRank:
             "model_router_rank_affinity_decision": decision.affinity_decision or "none",
             **({"model_router_rank_exclusions": decision.exclusions} if decision.exclusions else {}),
         }
-        return PreRoutingHookResponse(model=groups[0], messages=messages, routing_decision=routing_decision)
+        return PreRoutingHookResponse(
+            model=groups[0],
+            messages=messages,
+            routing_decision=routing_decision,
+            fallbacks=tuple(dict.fromkeys(g for g in (*groups[1:], self.default_model) if g != groups[0])),
+        )
 
     def _request_options(self, request_kwargs: Mapping[str, object]) -> ModelRouterRankRequestOptions:
         """``metadata.model_router_rank`` (or ``litellm_metadata`` on Anthropic Messages), rejected with a 400 when invalid."""
