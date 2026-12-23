@@ -10,6 +10,7 @@ export const productNames = {
   apiPlayground: "API Playground",
   moyaiRepository: "github.com/BerriAI/moyai",
   switchyard: "Switchyard",
+  modelRouterRank: "Model Router Rank",
   fuseV2: "Fuse v2",
   jev: "Jev",
   laya: "Laya",

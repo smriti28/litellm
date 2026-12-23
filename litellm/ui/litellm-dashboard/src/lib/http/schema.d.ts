@@ -1666,6 +1666,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auto_router/model_router_rank/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List Model Router Rank Models
+         * @description Split the proxy's model groups into the ones Model Router Rank can rank and the ones it cannot.
+         *
+         *     Reads the project's `model_router:list_models` catalog and matches every deployed model group to it the same
+         *     way an `auto_router/model_router_rank` deployment does at request time, so a Model Router Rank form can
+         *     offer only models Rank knows. Nothing is saved. Proxy admins only: the call reaches the given endpoint with
+         *     the given key, which may be an `os.environ/` reference.
+         */
+        post: operations["list_model_router_rank_models_auto_router_model_router_rank_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto_router/benchmarks": {
         parameters: {
             query?: never;
@@ -30825,6 +30850,38 @@ export interface components {
             Value: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ModelRouterRankModelsRequest
+         * @description A Foundry project to read Rank's model catalog from. Nothing is saved.
+         */
+        ModelRouterRankModelsRequest: {
+            /**
+             * Api Key
+             * @description Foundry project key, or an os.environ/ reference. Omit to authenticate with Entra ID
+             */
+            api_key?: string | null;
+            /**
+             * Project Endpoint
+             * @description https://<resource>.services.ai.azure.com/api/projects/<project>
+             */
+            project_endpoint: string;
+        };
+        /**
+         * ModelRouterRankModelsResponse
+         * @description The proxy's model groups, split by whether Model Router Rank can rank them.
+         */
+        ModelRouterRankModelsResponse: {
+            /**
+             * Supported
+             * @description Model groups Rank's catalog contains
+             */
+            supported: string[];
+            /**
+             * Unsupported
+             * @description Model groups Rank's catalog does not contain
+             */
+            unsupported: string[];
         };
         /** BackgroundChatSettings */
         BackgroundChatSettings: {
@@ -61833,6 +61890,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutoRouterAvailabilityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_model_router_rank_models_auto_router_model_router_rank_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelRouterRankModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRouterRankModelsResponse"];
                 };
             };
             /** @description Validation Error */

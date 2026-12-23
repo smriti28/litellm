@@ -505,7 +505,9 @@ impl Router {
             })
             .await?;
         let name = match routed {
-            PreRouted::Model(name) | PreRouted::Bound { model: name, .. } => name,
+            PreRouted::Model(name)
+            | PreRouted::Bound { model: name, .. }
+            | PreRouted::Ranked { model: name, .. } => name,
             PreRouted::Deployment(deployment) => return Ok(deployment),
         };
         snapshot.missing_routing_group(request, &name)?;

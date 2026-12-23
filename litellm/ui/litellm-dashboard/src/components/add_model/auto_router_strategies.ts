@@ -13,7 +13,7 @@
  * prefixes are matched first, and only a bare `auto_router/<name>` is the semantic router.
  */
 
-export type AutoRouterKind = "complexity" | "adaptive" | "quality" | "semantic" | "switchyard";
+export type AutoRouterKind = "complexity" | "adaptive" | "quality" | "semantic" | "switchyard" | "model_router_rank";
 
 export interface AutoRouterParams {
   model?: string | null;
@@ -26,6 +26,8 @@ export interface AutoRouterParams {
   adaptive_router_default_model?: string | null;
   quality_router_config?: unknown;
   quality_router_default_model?: string | null;
+  model_router_rank_config?: unknown;
+  model_router_rank_default_model?: string | null;
 }
 
 export interface AutoRouterStrategy {
@@ -76,6 +78,14 @@ export const AUTO_ROUTER_STRATEGIES: readonly AutoRouterStrategy[] = [
     defaultModelKey: "quality_router_default_model",
     hasEditor: false,
     matches: (p) => startsWith(p, "auto_router/quality_router"),
+  },
+  {
+    kind: "model_router_rank",
+    label: "Model Router Rank",
+    configKey: "model_router_rank_config",
+    defaultModelKey: "model_router_rank_default_model",
+    hasEditor: false,
+    matches: (p) => startsWith(p, "auto_router/model_router_rank"),
   },
   {
     kind: "semantic",

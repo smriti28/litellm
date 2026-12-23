@@ -37,7 +37,10 @@ from litellm.router_strategy.complexity_router.jev_classifier import (
     JevSystemOneResponse,
 )
 from litellm.router_strategy.complexity_router.request_models import AutoRouterRoutingTestRequest
-from litellm.types.management_endpoints.auto_router_endpoints import AutoRouterBenchmarksResponse
+from litellm.types.management_endpoints.auto_router_endpoints import (
+    AutoRouterBenchmarksResponse,
+    ModelRouterRankModelsRequest,
+)
 from litellm.types.router import Deployment
 from litellm.types.utils import Choices, Message, ModelResponse
 from tests.unit.proxy.rust_auth_stores import FakeTeamStore, RustAuthStores, install_rust_auth_stores
@@ -4381,3 +4384,85 @@ class TestShadowEvalRubricResults:
         detail = (await get_shadow_eval_job("job-1", VIEWER)).model_dump()
 
         assert "rubric" not in detail and "rubric_version" not in detail
+
+
+FOUNDRY_PROJECT: Final = "https://example.services.ai.azure.com/api/projects/demo"
+
+
+def _foundry_router() -> Router:
+    return Router(
+        model_list=[
+            _deployment("fast", "azure/team-a", db_model=True) | {"model_info": {"id": "f", "base_model": "gpt-5.1"}},
+            _deployment("claude", "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0", db_model=True),
+            _deployment("in-house", "openai/our-finetune", db_model=True),
+            _deployment("route", "auto_router/model_router_rank", db_model=True)
+            | {
+                "litellm_params": {
+                    "model": "auto_router/model_router_rank",
+                    "model_router_rank_default_model": "fast",
+                    "model_router_rank_config": {"project_endpoint": FOUNDRY_PROJECT, "api_key": "rank-key"},
+                }
+            },
+        ]
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_model_router_rank_models_splits_deployed_groups_by_rank_support(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(litellm, "disable_aiohttp_transport", True)
+    litellm.in_memory_llm_clients_cache.flush_cache()
+    monkeypatch.setattr(proxy_server, "llm_router", _foundry_router())
+    catalog: Final = respx.get(url__startswith=f"{FOUNDRY_PROJECT}/model_router:list_models").mock(
+        return_value=httpx.Response(
+            200, json={"data": [{"model": "gpt-5.1"}, {"model": "claude-sonnet-4-5"}], "has_more": False}
+        )
+    )
+
+    response: Final = await auto_router_endpoints.list_model_router_rank_models(
+        ModelRouterRankModelsRequest(project_endpoint=FOUNDRY_PROJECT, api_key="rank-key"), ADMIN
+    )
+
+    assert catalog.calls.last.request.headers["api-key"] == "rank-key"
+    assert response.supported == ("fast", "claude")
+    assert response.unsupported == ("in-house",)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_model_router_rank_models_reports_an_unreadable_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "disable_aiohttp_transport", True)
+    litellm.in_memory_llm_clients_cache.flush_cache()
+    monkeypatch.setattr(proxy_server, "llm_router", _foundry_router())
+    respx.get(url__startswith=f"{FOUNDRY_PROJECT}/model_router:list_models").mock(return_value=httpx.Response(401))
+
+    with pytest.raises(HTTPException) as raised:
+        _ = await auto_router_endpoints.list_model_router_rank_models(
+            ModelRouterRankModelsRequest(project_endpoint=FOUNDRY_PROJECT, api_key="wrong"), ADMIN
+        )
+
+    assert raised.value.status_code == 502
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("caller", "endpoint", "status"),
+    [
+        (UserAPIKeyAuth(user_role=LitellmUserRoles.INTERNAL_USER, api_key="sk-u", user_id="u"), FOUNDRY_PROJECT, 403),
+        (ADMIN, "http://169.254.169.254/latest", 400),
+    ],
+    ids=["non_admin", "not_https"],
+)
+async def test_model_router_rank_models_refuses_without_calling_out(
+    monkeypatch: pytest.MonkeyPatch, caller: UserAPIKeyAuth, endpoint: str, status: int
+) -> None:
+    monkeypatch.setattr(proxy_server, "llm_router", _foundry_router())
+
+    with pytest.raises(HTTPException) as raised:
+        _ = await auto_router_endpoints.list_model_router_rank_models(
+            ModelRouterRankModelsRequest(project_endpoint=endpoint, api_key="os.environ/SECRET"), caller
+        )
+
+    assert raised.value.status_code == status

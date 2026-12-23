@@ -43,6 +43,33 @@ const semanticDeployment = {
 };
 
 describe("autoRouterRows", () => {
+  it("shows a Model Router Rank router's chosen models and default, without offering an editor", () => {
+    const row = toAutoRouterRow(
+      {
+        model_name: "model-router-rank",
+        litellm_params: {
+          model: "auto_router/model_router_rank",
+          model_router_rank_config: {
+            project_endpoint: "https://example.services.ai.azure.com/api/projects/demo",
+            routing_config: { models: ["gpt-5.1", "claude-sonnet-5", "gpt-5.1"], mode: "cost" },
+          },
+          model_router_rank_default_model: "gpt-5-mini",
+        },
+        model_info: { id: "rid-1", db_model: true },
+      },
+      0,
+      ADMIN,
+      null,
+    );
+
+    expect(row.kind).toBe("model_router_rank");
+    expect(row.typeLabel).toBe("Model Router Rank");
+    expect(row.targets).toEqual(["gpt-5.1", "claude-sonnet-5"]);
+    expect(row.defaultModel).toBe("gpt-5-mini");
+    expect(row.canEdit).toBe(false);
+    expect(row.canDelete).toBe(true);
+  });
+
   it("classifies a complexity router and unions its tier models as targets", () => {
     const row = toAutoRouterRow(complexityDeployment, 0, ADMIN, null);
 

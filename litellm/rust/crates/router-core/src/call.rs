@@ -94,6 +94,39 @@ struct FallbackChain {
     attempted: Vec<Tried>,
     scopes: u32,
     provider_refused_window: bool,
+    /// The fallbacks a pre-routing strategy ranked for each group it routed to
+    /// ([`PreRouted::Ranked`]), tried before that group's configured chain.
+    ranked: std::sync::Mutex<Vec<(String, Vec<String>)>>,
+}
+
+impl FallbackChain {
+    fn remember_ranked(&self, group: &str, fallbacks: Vec<String>) {
+        let mut ranked = self
+            .ranked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        ranked.retain(|(routed, _)| routed != group);
+        ranked.push((group.to_owned(), fallbacks));
+    }
+
+    /// `targets` led by the fallbacks ranked for `routed`, if a strategy ranked any.
+    fn ranked_first(&self, routed: Option<&str>, targets: Option<Vec<Next>>) -> Option<Vec<Next>> {
+        let ranked = self
+            .ranked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some((_, fallbacks)) =
+            routed.and_then(|routed| ranked.iter().find(|(group, _)| group == routed))
+        else {
+            return targets;
+        };
+        let mut led: Vec<Next> = fallbacks
+            .iter()
+            .map(|name| Next::Fallback(FallbackTarget::Name(name.clone()), None))
+            .collect();
+        led.extend(targets.unwrap_or_default());
+        Some(led)
+    }
 }
 
 /// What one level of the chain serves: a group, or the same group at a later `order`, with the
@@ -531,6 +564,11 @@ impl<H: RouterHost> Call<'_, H> {
         }
         let (targets, order_path) =
             self.fallback_targets(&level, routed.as_deref(), served_as.as_deref(), &error);
+        let targets = if order_path {
+            targets
+        } else {
+            level.chain.ranked_first(routed.as_deref(), targets)
+        };
         if !order_path {
             self.host.observe(&RouterEvent::FallingBack {
                 level: at.level,
@@ -1678,6 +1716,14 @@ impl<H: RouterHost> Call<'_, H> {
             .await?;
         let (routed, served_as) = match routed {
             PreRouted::Bound { model, group } => (PreRouted::Model(model), Some(group)),
+            PreRouted::Ranked {
+                model,
+                group,
+                fallbacks,
+            } => {
+                level.chain.remember_ranked(&model, fallbacks);
+                (PreRouted::Model(model), group)
+            }
             other => (other, None),
         };
         match routed {
@@ -1704,7 +1750,9 @@ impl<H: RouterHost> Call<'_, H> {
                 }
             }
             // A custom strategy's pick is served as is, for the requested name.
-            PreRouted::Bound { .. } => unreachable!("mapped to a model above"),
+            PreRouted::Bound { .. } | PreRouted::Ranked { .. } => {
+                unreachable!("mapped to a model above")
+            }
             PreRouted::Deployment(deployment) => {
                 let candidates = Candidates {
                     name: target.group.clone(),

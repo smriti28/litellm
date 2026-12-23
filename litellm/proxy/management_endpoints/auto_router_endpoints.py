@@ -2,6 +2,7 @@
 AUTO ROUTER MANAGEMENT ENDPOINTS
 
 POST /auto_router/test_routing - Route one request through an unsaved complexity-router config
+POST /auto_router/model_router_rank/models - Deployed model groups Model Router Rank can and cannot rank
 POST /auto_router/validate_complexity_router_config - Dry-run the complexity-router write gate without saving
 """
 
@@ -88,6 +89,8 @@ from litellm.types.management_endpoints.auto_router_endpoints import (
     AutoRouterSessionResponse,
     ComplexityRouterConfigValidationRequest,
     ComplexityRouterConfigValidationResponse,
+    ModelRouterRankModelsRequest,
+    ModelRouterRankModelsResponse,
     ShadowEvalDirection,
     ShadowEvalGradePair,
     ShadowEvalJobResponse,
@@ -484,6 +487,49 @@ async def get_auto_router_availability(
         candidate=candidate,
         baselines=heuristic_v1_tuning_baselines,
         limit=_license_check.auto_router_capability_limit(),
+    )
+
+
+@router.post(
+    "/auto_router/model_router_rank/models",
+    tags=["model management"],
+    response_model=ModelRouterRankModelsResponse,
+)
+async def list_model_router_rank_models(
+    data: ModelRouterRankModelsRequest,
+    user_api_key_dict: Annotated[UserAPIKeyAuth, Depends(user_api_key_auth)],
+) -> ModelRouterRankModelsResponse:
+    """
+    Split the proxy's model groups into the ones Model Router Rank can rank and the ones it cannot.
+
+    Reads the project's `model_router:list_models` catalog and matches every deployed model group to it the same
+    way an `auto_router/model_router_rank` deployment does at request time, so a Model Router Rank form can
+    offer only models Rank knows. Nothing is saved. Proxy admins only: the call reaches the given endpoint with
+    the given key, which may be an `os.environ/` reference.
+    """
+    from litellm.proxy.proxy_server import llm_router
+    from litellm.router_strategy.model_router_rank.config import ModelRouterRankConfig
+    from litellm.router_strategy.model_router_rank.model_router_rank import ModelRouterRankClient, model_group_rank_ids
+
+    if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+        raise HTTPException(status_code=403, detail="Only proxy admins can read a Model Router Rank model catalog")
+    if not data.project_endpoint.startswith("https://"):
+        raise HTTPException(status_code=400, detail="project_endpoint must be an https:// Foundry project URL")
+    if llm_router is None:
+        raise HTTPException(status_code=503, detail="The router is not initialized")
+    client: Final = ModelRouterRankClient.from_config(
+        ModelRouterRankConfig(project_endpoint=data.project_endpoint, api_key=data.api_key)
+    )
+    catalog: Final = await client.catalog()
+    if catalog is None:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not read Model Router Rank's model catalog. Check the project endpoint and API key",
+        )
+    rank_ids: Final = model_group_rank_ids(llm_router.registry().all(), catalog)
+    return ModelRouterRankModelsResponse(
+        supported=tuple(group for group, rank_id in rank_ids.items() if rank_id is not None),
+        unsupported=tuple(group for group, rank_id in rank_ids.items() if rank_id is None),
     )
 
 

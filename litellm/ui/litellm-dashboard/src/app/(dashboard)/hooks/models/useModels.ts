@@ -126,6 +126,8 @@ export interface AutoRouterDeployment extends AutoRouterCandidateDeployment {
     adaptive_router_default_model?: string | null;
     quality_router_config?: unknown;
     quality_router_default_model?: string | null;
+    model_router_rank_config?: unknown;
+    model_router_rank_default_model?: string | null;
   } | null;
   model_info?: {
     id?: string | null;
